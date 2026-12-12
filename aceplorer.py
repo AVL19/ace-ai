@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """
 ACEPLORER 60.0 // NEURAL ARCHITECT
 Cross-platform (Linux / macOS / Windows) HTTPS-enforced browser & Ace AI hub.
