@@ -162,16 +162,12 @@ def resolve_model_tiers():
     is_groq = ("groq.com" in CFG.get("ACE_CLOUD_URL", "") or "ace-relay." in CFG.get("ACE_CLOUD_URL", "") or CFG.get("ACE_API_KEY", "").startswith(("gsk_", "ace_")))
     if is_groq:
         tiers = {
-            "50B": CFG.get("ACE_MODEL_50B", "openai/gpt-oss-20b"),
             "120B": CFG.get("ACE_MODEL_120B", CFG.get("ACE_CLOUD_MODEL", "openai/gpt-oss-120b")),
-            "200B": CFG.get("ACE_MODEL_200B", "minimaxai/minimax-m2.7"),
             "1T": CFG.get("ACE_MODEL_1T", "moonshotai/kimi-k2-instruct"),
         }
     else:
         tiers = {
-            "50B": CFG.get("ACE_MODEL_50B", "openrouter/free"),
             "120B": CFG.get("ACE_MODEL_120B", "openrouter/free"),
-            "200B": CFG.get("ACE_MODEL_200B", "openrouter/free"),
             "1T": CFG.get("ACE_MODEL_1T", "openrouter/free"),
         }
     api_key = CFG.get("ACE_API_KEY", "")
@@ -1093,9 +1089,7 @@ def provision_openrouter_key_pkce():
     CFG["ACE_API_KEY"] = new_key
     API_KEY_POOL[:] = [new_key]
     MODEL_TIERS.update({
-        "50B": "openrouter/free",
         "120B": "openrouter/free",
-        "200B": "openrouter/free",
         "1T": "openrouter/free",
     })
     print(f"{GREEN}✓ Automatically generated and saved OpenRouter API key -> {CONFIG_PATH}{RESET}\n")
@@ -1143,7 +1137,7 @@ def call_llm(messages, preferred_tier=None, disable_tools=False):
 
     tools_payload = [] if disable_tools else get_active_tools()
     start_tier = preferred_tier or ACTIVE_TIER
-    step_order = ("1T", "200B", "120B", "50B") if start_tier in ("1T", "200B") else ("120B", "200B", "50B", "1T")
+    step_order = ("1T", "120B") if start_tier in ("1T", "200B") else ("120B", "1T")
     failover_chain = [start_tier] + [t for t in step_order if t != start_tier]
 
     last_err = None
@@ -1657,9 +1651,7 @@ def main():
     today = datetime.date.today().strftime("%B %d, %Y")
     os_name = "Windows (use Windows CMD/PowerShell in run_shell)" if IS_WINDOWS else ("macOS (use zsh/bash in run_shell)" if IS_MAC else "Ubuntu / Linux (use Bash in run_shell)")
     tier_specs = {
-        "50B": "ACE-50B (20.9B total parameters, 3.6B active MoE parameters per token)",
         "120B": "ACE-120B (116.8B total parameters, 5.1B active MoE parameters per token)",
-        "200B": "ACE-200B (400B total parameters, 17B active MoE parameters per token)",
         "1T": "ACE-1T (1 Trillion total parameters, 32B active MoE parameters per token)",
     }
     rules_section = f"\nProject Rules ({rules_file}):\n{rules_text}\n" if rules_text else ""
@@ -1770,7 +1762,6 @@ def main():
             if cmd == "/version":
                 print(f"{GREEN}{ACE_VERSION}{RESET}\n")
                 continue
-            if cmd in ("/50", "/120", "/200", "/1000", "/50b", "/120b", "/200b", "/1t", "/1000b") or cmd == "/model":
                 choice_tier = cmd.lstrip("/").upper() if cmd != "/model" else arg.upper()
                 if choice_tier in ("50", "120", "200"):
                     choice_tier += "B"
