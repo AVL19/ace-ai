@@ -1119,7 +1119,27 @@ def rotate_api_key():
 def call_llm(messages, preferred_tier=None, disable_tools=False):
     api_key = get_current_api_key()
     if not api_key or api_key == "YOUR_API_KEY_HERE":
-        raise RuntimeError("Missing API key in ~/.config/ace/config.env")
+        env_key = (os.environ.get("ACE_API_KEY") or "").strip()
+        if not env_key:
+            print(f"{YELLOW}No ACE AI key found in {CONFIG_PATH}.{RESET}")
+            print(f"{DIM}Get your free ACE AI key at https://sites.google.com/view/ace-ai-/{RESET}")
+            try:
+                env_key = input(f"{CYAN}Paste your ACE AI key (ace_...): {RESET}").strip()
+            except (EOFError, KeyboardInterrupt):
+                env_key = ""
+        if not env_key:
+            raise RuntimeError("Missing ACE AI key. Generate one at https://sites.google.com/view/ace-ai-/")
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as cf:
+            cf.write(f'ACE_API_KEY="{env_key}"\n')
+        try:
+            os.chmod(CONFIG_PATH, 0o600)
+        except Exception:
+            pass
+        CFG["ACE_API_KEY"] = env_key
+        API_KEY_POOL[:] = [env_key]
+        api_key = env_key
+        print(f"{GREEN}✓ Saved ACE AI key to {CONFIG_PATH}{RESET}\n")
 
     tools_payload = [] if disable_tools else get_active_tools()
     start_tier = preferred_tier or ACTIVE_TIER
