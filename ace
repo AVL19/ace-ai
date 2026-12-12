@@ -1597,7 +1597,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
     if not target:
         return None
 
-    cmd = [("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else ("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable)), target]
+    cmd = [("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else ("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else ("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable))), target]
     if block:
         subprocess.run(cmd)
     else:
