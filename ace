@@ -159,7 +159,7 @@ API_KEY_POOL = list(CFG.get("_KEY_POOL", []))
 
 
 def resolve_model_tiers():
-    is_groq = "groq.com" in CFG.get("ACE_CLOUD_URL", "") or CFG.get("ACE_API_KEY", "").startswith("gsk_")
+    is_groq = ("groq.com" in CFG.get("ACE_CLOUD_URL", "") or "ace-relay." in CFG.get("ACE_CLOUD_URL", "") or CFG.get("ACE_API_KEY", "").startswith(("gsk_", "ace_")))
     if is_groq:
         tiers = {
             "50B": CFG.get("ACE_MODEL_50B", "openai/gpt-oss-20b"),
