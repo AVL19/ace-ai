@@ -631,26 +631,43 @@ def find_browser():
     return None
 
 
-def main():
-    with socketserver.TCPServer(("127.0.0.1", 0), Handler) as httpd:
-        port = httpd.server_address[1]
-        url = f"http://127.0.0.1:{port}"
-        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-        thread.start()
-        browser = find_browser()
-        if browser:
-            profile_dir = str(Path.home() / ".config" / "ace" / "browser-profile")
-            proc = subprocess.Popen([
+class ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+
+def launch_window(url: str):
+    browser = find_browser()
+    if browser:
+        profile_dir = str(Path.home() / ".config" / "ace" / "browser-profile")
+        subprocess.Popen(
+            [
                 browser,
                 f"--app={url}",
                 f"--user-data-dir={profile_dir}",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--window-size=1280,820",
-            ])
-            proc.wait()
-        else:
-            subprocess.run(["xdg-open", url], check=False)
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        subprocess.run(["xdg-open", url], check=False)
+
+
+def main():
+    port = 18765
+    url = f"http://127.0.0.1:{port}"
+    try:
+        httpd = ReusableTCPServer(("127.0.0.1", port), Handler)
+    except OSError:
+        launch_window(url)
+        return
+    threading.Timer(0.25, launch_window, args=(url,)).start()
+    try:
+        httpd.serve_forever()
+    finally:
+        httpd.server_close()
 
 
 if __name__ == "__main__":
