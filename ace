@@ -1610,6 +1610,8 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 
 
 # === ACE GITHUB AUTO-UPDATER ===
+from pathlib import Path
+import json, os, sys, urllib.request
 ACE_VERSION = "60.1"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
