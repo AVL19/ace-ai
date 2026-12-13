@@ -13,7 +13,7 @@ if errorlevel 1 (
     if not errorlevel 1 (
         set "PY_CMD=py -3"
     ) else (
-        echo [1/3] Python 3.10+ not found. Downloading and installing Python 3.13...
+        echo [1/4] Python 3.10+ not found. Downloading and installing Python 3.13...
         where winget >nul 2>&1
         if not errorlevel 1 (
             winget install -e --id Python.Python.3.13 --silent --accept-package-agreements --accept-source-agreements
@@ -39,18 +39,18 @@ if errorlevel 1 (
             if exist "%LocalAppData%\Programs\Python\Python313\python.exe" (
                 set "PY_CMD=%LocalAppData%\Programs\Python\Python313\python.exe"
             ) else (
-                echo [ERROR] Python installed, but PATH has not refreshed yet. Close this window and double-click install.bat once more.
+                echo [ERROR] Python installed, but PATH has not refreshed yet. Double-click install.bat once more.
                 pause
                 exit /b 1
             )
         )
     )
 ) else (
-    echo [1/3] Python 3.10+ already installed.
+    echo [1/4] Python 3.10+ already installed.
 )
 
 echo.
-echo [2/3] Installing PyQt6 and PyQt6-WebEngine...
+echo [2/4] Installing PyQt6 and PyQt6-WebEngine...
 %PY_CMD% -m pip install --upgrade pip
 %PY_CMD% -m pip install PyQt6 PyQt6-WebEngine
 if errorlevel 1 (
@@ -60,13 +60,22 @@ if errorlevel 1 (
 )
 
 echo.
-echo [3/3] Adding ACE folder to User PATH...
+echo [3/4] Adding ACE folder to User PATH...
 set "INSTALL_DIR=%~dp0"
 if "%INSTALL_DIR:~-1%"=="\" set "INSTALL_DIR=%INSTALL_DIR:~0,-1%"
 powershell -NoProfile -Command "$p = [Environment]::GetEnvironmentVariable('Path','User'); if ($p -notlike '*%INSTALL_DIR%*') { [Environment]::SetEnvironmentVariable('Path', ($p.TrimEnd(';') + ';%INSTALL_DIR%'), 'User') }"
 
+echo [4/4] Creating Desktop shortcut (ACE AI)...
+powershell -NoProfile -Command "$ws = New-Object -ComObject WScript.Shell; $s = $ws.CreateShortcut([Environment]::GetFolderPath('Desktop') + '\ACE AI.lnk'); $s.TargetPath = '%INSTALL_DIR%\ace.cmd'; $s.WorkingDirectory = '%INSTALL_DIR%'; $s.Description = 'Launch ACE AI + ACEPLORER 60.0'; $s.Save()"
+
 echo.
 echo ==========================================
-echo   Done! Open a new terminal and run: ace
+echo   Installation complete!
+echo   A shortcut 'ACE AI' is now on your Desktop.
 echo ==========================================
-pause
+echo.
+set "LAUNCH=Y"
+set /p "LAUNCH=Do you want to open ACE AI now? [Y/n]: "
+if /I not "%LAUNCH%"=="N" (
+    start "" cmd /k ""%INSTALL_DIR%\ace.cmd""
+)

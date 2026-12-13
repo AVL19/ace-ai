@@ -1,12 +1,11 @@
-# ACE AI CLI & ACEPLORER 60.0
+# ACE AI + ACEPLORER 60.0
 
-Single-file Python agentic CLI (`ace`) paired with **ACEPLORER 60.0** (`aceplorer.py`).
+### One-Click Install (Recommended)
+1. Open **[Releases](https://github.com/AVL19/ace-ai/releases)** and download **`ACE-Setup.bat`** (Windows) or **`ACE-Setup.command`** (macOS).
+2. Click **Open file** in your browser's download bar (or double-click it in `Downloads`).
+3. It automatically installs Python 3.13 + PyQt6, places an **ACE AI** icon on your Desktop, and asks **"Do you want to open ACE AI now? [Y/n]"**.
 
-## Quick Install
-
-    git clone https://github.com/AVL19/ace-ai.git
-    cd ace-ai
-    ./install.sh
-    ace
-
-Get your free `ace_...` access key at https://sites.google.com/view/ace-ai-/.
+### ZIP Install (Windows, macOS, Linux)
+1. Click **Code -> Download ZIP** and extract the folder.
+2. Double-click **`install.bat`** (Windows) or run **`chmod +x install.sh && ./install.sh`** (macOS / Linux).
+3. Answer **Y** when prompted to launch **ACE AI**, or double-click **ACE AI** on your Desktop anytime.

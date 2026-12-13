@@ -14,7 +14,7 @@ echo "  Installing ACE AI + ACEPLORER 60.0"
 echo "=========================================="
 
 if ! has_valid_python "$PY_BIN"; then
-  echo "[1/3] Python 3.10+ not found. Installing Python 3.13..."
+  echo "[1/4] Python 3.10+ not found. Installing Python 3.13..."
   if [[ "$OS_NAME" == "Darwin" ]]; then
     if command -v brew >/dev/null 2>&1; then
       brew install python@3.13
@@ -40,10 +40,10 @@ if ! has_valid_python "$PY_BIN"; then
     exit 1
   fi
 else
-  echo "[1/3] Python 3.10+ already installed."
+  echo "[1/4] Python 3.10+ already installed."
 fi
 
-echo "[2/3] Installing PyQt6 and PyQt6-WebEngine..."
+echo "[2/4] Installing PyQt6 and PyQt6-WebEngine..."
 if [[ "$OS_NAME" == "Darwin" ]]; then
   "$PY_BIN" -m pip install --upgrade pip
   "$PY_BIN" -m pip install PyQt6 PyQt6-WebEngine
@@ -55,7 +55,7 @@ else
   fi
 fi
 
-echo "[3/3] Installing ace and aceplorer.py to ~/.local/bin..."
+echo "[3/4] Installing ace and aceplorer.py to ~/.local/bin..."
 mkdir -p "$HOME/.local/bin" "$HOME/.config/ace"
 cp "$DIR/ace" "$HOME/.local/bin/ace"
 cp "$DIR/aceplorer.py" "$HOME/.config/ace/aceplorer.py"
@@ -68,6 +68,33 @@ for RC in "$HOME/.zshrc" "$HOME/.bashrc"; do
   fi
 done
 
+echo "[4/4] Creating Desktop shortcut..."
+if [[ -d "$HOME/Desktop" ]]; then
+  if [[ "$OS_NAME" == "Darwin" ]]; then
+    cat > "$HOME/Desktop/ACE AI.command" << 'CMD'
+#!/usr/bin/env bash
+exec "$HOME/.local/bin/ace"
+CMD
+    chmod +x "$HOME/Desktop/ACE AI.command"
+  else
+    cat > "$HOME/Desktop/ACE AI.desktop" << DESK
+[Desktop Entry]
+Type=Application
+Name=ACE AI
+Comment=Launch ACE AI + ACEPLORER 60.0
+Exec=$HOME/.local/bin/ace
+Terminal=true
+Categories=Utility;
+DESK
+    chmod +x "$HOME/Desktop/ACE AI.desktop"
+  fi
+fi
+
 echo "=========================================="
-echo "  Done! Open a new terminal and run: ace"
+echo "  Installation complete!"
+echo "  An 'ACE AI' launcher is on your Desktop."
 echo "=========================================="
+read -r -p "Do you want to open ACE AI now? [Y/n]: " LAUNCH
+if [[ ! "$LAUNCH" =~ ^[Nn]$ ]]; then
+  exec "$HOME/.local/bin/ace"
+fi
