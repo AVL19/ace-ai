@@ -7,6 +7,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
+
 from PyQt6.QtCore import QThread, QUrl, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWebEngineCore import QWebEnginePage
