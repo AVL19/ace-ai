@@ -165,7 +165,7 @@ def resolve_model_tiers():
             "50B": CFG.get("ACE_MODEL_50B", "openai/gpt-oss-20b"),
             "120B": CFG.get("ACE_MODEL_120B", CFG.get("ACE_CLOUD_MODEL", "openai/gpt-oss-120b")),
             "200B": CFG.get("ACE_MODEL_200B", "minimaxai/minimax-m2.7"),
-            "1T": CFG.get("ACE_MODEL_1T", "moonshotai/kimi-k2-instruct"),
+            "1T": CFG.get("ACE_MODEL_1T", "moonshotai/kimi-k2-instruct-0905"),
         }
     else:
         tiers = {
@@ -1603,7 +1603,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
     if not target:
         return None
 
-    cmd = [sys.executable, target]
+    cmd = [("/usr/bin/python3" if os.path.exists("/usr/bin/python3") else sys.executable), target]
     if block:
         subprocess.run(cmd)
     else:
