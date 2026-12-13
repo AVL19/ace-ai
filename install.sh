@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
+set -e
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$HOME/.local/bin" "$HOME/.config/ace"
-cp -f ace "$HOME/.local/bin/ace"
-cp -f aceplorer.py "$HOME/.config/ace/aceplorer.py"
-chmod +x "$HOME/.local/bin/ace" "$HOME/.config/ace/aceplorer.py"
+cp "$DIR/ace" "$HOME/.local/bin/ace"
+cp "$DIR/aceplorer.py" "$HOME/.config/ace/aceplorer.py"
+cp "$DIR/aceplorer.py" "$HOME/.local/bin/aceplorer.py"
+chmod +x "$HOME/.local/bin/ace" "$HOME/.config/ace/aceplorer.py" "$HOME/.local/bin/aceplorer.py"
 
-if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-  SHELL_RC="$HOME/.bashrc"
-  [[ "${SHELL:-}" == *"zsh"* ]] && SHELL_RC="$HOME/.zshrc"
-  echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$SHELL_RC"
-  echo "Added ~/.local/bin to PATH in $SHELL_RC (restart terminal or run: source $SHELL_RC)"
+if [[ "$(uname)" == "Darwin" ]]; then
+  python3 -m pip install --upgrade pip
+  python3 -m pip install PyQt6 PyQt6-WebEngine
+else
+  sudo apt update && sudo apt install -y python3-pyqt6 python3-pyqt6.qtwebengine || python3 -m pip install PyQt6 PyQt6-WebEngine
 fi
 
-echo "✓ Installed ACE AI CLI and ACEPLORER 60.0. Run 'ace' to start."
+echo "Done! Ensure ~/.local/bin is in your PATH, then run: ace"
