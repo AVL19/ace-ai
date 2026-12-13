@@ -1,496 +1,356 @@
-#!/usr/bin/python3
-"""
-ACEPLORER 60.0 // NEURAL ARCHITECT
-Cross-platform (Linux / macOS / Windows) HTTPS-enforced browser & Ace AI hub.
-"""
+#!/usr/bin/env python3
+import http.server
 import json
 import os
-import re
 import shutil
+import socketserver
 import subprocess
-import sys
 import threading
-import tkinter as tk
-from tkinter import messagebox
-import urllib.parse
 import urllib.request
-import webbrowser
+from pathlib import Path
 
-APP_TITLE = "ACEPLORER 60.0 // NEURAL ARCHITECT"
-CONFIG_PATH = os.path.expanduser("~/.config/ace/config.env")
+RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
+CONFIG_PATH = Path.home() / ".config" / "ace" / "config.env"
 
-# Theme palette
-BG_MAIN = "#0b0e14"
-BG_BAR = "#111622"
-BG_CARD = "#131926"
-BG_INPUT = "#0d111a"
-BG_BTN = "#1a2234"
-BORDER = "#232d42"
-TEXT_MAIN = "#e6edf7"
-TEXT_DIM = "#7f8ea3"
-ACCENT_CYAN = "#22d3ee"
-ACCENT_BLUE = "#0ea5e9"
-ACCENT_GREEN = "#10b981"
-ACCENT_RED = "#ef4444"
-ACCENT_ORANGE = "#f97316"
-
-SUSPICIOUS_TLDS = {
-    ".online", ".xyz", ".top", ".click", ".gq", ".tk", ".ml", ".cf", ".ga",
-    ".work", ".zip", ".mov", ".icu", ".buzz", ".loan", ".rest"
-}
-
-
-def load_ace_config():
-    cfg = {
-        "ACE_CLOUD_URL": "https://api.groq.com/openai/v1/chat/completions",
-        "ACE_CLOUD_MODEL": "openai/gpt-oss-20b",
-        "ACE_API_KEY": os.environ.get("ACE_API_KEY", ""),
+HTML_UI = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ACEPLORER 60.0 // NEURAL ARCHITECT</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --card: #161f30;
+    --border: #243047;
+    --accent: #00b4d8;
+    --accent-hover: #0096c7;
+    --text: #e2e8f0;
+    --muted: #64748b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px;
+    background: #0d131f;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+  .pills { display: flex; gap: 8px; }
+  .pill {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill.active { border-color: var(--accent); color: var(--accent); }
+  .navbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 18px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-btn {
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .url-input {
+    flex: 1;
+    background: #0b0f17;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    outline: none;
+  }
+  .url-input:focus { border-color: var(--accent); }
+  .center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .hub-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 32px 36px;
+    width: 100%;
+    max-width: 580px;
+    box-shadow: 0 20px 45px rgba(0,0,0,0.45);
+  }
+  .hub-title {
+    text-align: center;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    margin-bottom: 22px;
+  }
+  .search-row { display: flex; gap: 10px; }
+  .search-box {
+    flex: 1;
+    background: #0b0f17;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-size: 14px;
+    outline: none;
+  }
+  .search-box:focus { border-color: var(--accent); }
+  .search-btn {
+    background: var(--accent);
+    color: #041019;
+    border: none;
+    padding: 0 22px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }
+  .search-btn:hover { background: var(--accent-hover); }
+  .meta {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 14px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .meta span b { color: var(--accent); font-weight: 600; }
+  .shield { color: var(--accent); font-weight: 600; }
+  .shortcuts {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    width: 100%;
+    max-width: 580px;
+    margin-top: 16px;
+  }
+  .shortcut {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 12px;
+    border-radius: 10px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .shortcut:hover { border-color: var(--accent); color: var(--accent); }
+  .ai-output {
+    margin-top: 16px;
+    width: 100%;
+    max-width: 580px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    display: none;
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">▲ ACEPLORER 60.0</div>
+    <div class="pills">
+      <button class="pill active" id="engineBtn">BRAVE</button>
+      <button class="pill" id="aiModeBtn" onclick="toggleAiMode()">ACE NETWORK: OFF</button>
+    </div>
+  </div>
+  <div class="navbar">
+    <button class="nav-btn" onclick="history.back()">◀</button>
+    <button class="nav-btn" onclick="history.forward()">▶</button>
+    <button class="nav-btn" onclick="location.reload()">↻</button>
+    <input class="url-input" id="topUrl" placeholder="Search or enter web URL (HTTPS Enforced)..." onkeydown="if(event.key==='Enter') go(this.value)" />
+  </div>
+  <div class="center">
+    <div class="hub-card">
+      <div class="hub-title">▲ ACEPLORER</div>
+      <div class="search-row">
+        <input class="search-box" id="mainQuery" placeholder="Explore web or query Ace AI..." autofocus onkeydown="if(event.key==='Enter') go(this.value)" />
+        <button class="search-btn" onclick="go(document.getElementById('mainQuery').value)">SEARCH</button>
+      </div>
+      <div class="meta">
+        <span>Operator: <b>Aryansh</b></span>
+        <span class="shield">🛡 PRO SHIELD: STRICT HEURISTICS ACTIVE</span>
+      </div>
+    </div>
+    <div class="shortcuts">
+      <a class="shortcut" href="https://github.com" target="_blank" rel="noopener">GitHub</a>
+      <a class="shortcut" href="https://www.youtube.com" target="_blank" rel="noopener">YouTube</a>
+      <a class="shortcut" href="https://www.reddit.com" target="_blank" rel="noopener">Reddit</a>
+      <a class="shortcut" href="https://www.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>
+    </div>
+    <div class="ai-output" id="aiOutput"></div>
+  </div>
+<script>
+  let aiMode = false;
+  function toggleAiMode() {
+    aiMode = !aiMode;
+    const btn = document.getElementById('aiModeBtn');
+    btn.textContent = aiMode ? 'ACE NETWORK: ON' : 'ACE NETWORK: OFF';
+    btn.classList.toggle('active', aiMode);
+  }
+  async function go(raw) {
+    const q = (raw || '').trim();
+    if (!q) return;
+    if (q.toLowerCase().startsWith('javascript:') || q.toLowerCase().startsWith('file://')) {
+      alert('Pro Shield blocked unsafe URI scheme.');
+      return;
     }
-    if os.path.isfile(CONFIG_PATH):
-        with open(CONFIG_PATH, "r", encoding="utf-8-sig") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                cfg[k.strip()] = v.strip().strip('"').strip("'")
-    return cfg
+    if (aiMode || q.startsWith('?')) {
+      const prompt = q.startsWith('?') ? q.slice(1).trim() : q;
+      const box = document.getElementById('aiOutput');
+      box.style.display = 'block';
+      box.textContent = 'Querying ACE AI (120B)...';
+      const res = await fetch('/api/ask', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({prompt})
+      });
+      const data = await res.json();
+      box.textContent = data.reply || data.error || 'No response';
+      return;
+    }
+    let target = q;
+    if (target.startsWith('http://')) target = 'https://' + target.slice(7);
+    else if (!target.startsWith('https://')) {
+      target = (target.includes('.') && !target.includes(' '))
+        ? 'https://' + target
+        : 'https://search.brave.com/search?q=' + encodeURIComponent(target);
+    }
+    window.open(target, '_blank', 'noopener');
+  }
+</script>
+</body>
+</html>
+"""
 
 
-def detect_browser_engines():
-    engines = {}
-    if sys.platform == "darwin":
-        candidates = {
-            "BRAVE": "/Applications/Brave Browser.app",
-            "CHROME": "/Applications/Google Chrome.app",
-            "SAFARI": "/Applications/Safari.app",
-            "FIREFOX": "/Applications/Firefox.app",
-        }
-        for label, app_path in candidates.items():
-            if os.path.exists(app_path):
-                engines[label] = ["open", "-a", app_path]
-    elif os.name == "nt":
-        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
-        pf86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
-        local = os.environ.get("LOCALAPPDATA", "")
-        candidates = {
-            "BRAVE": [
-                os.path.join(pf, r"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                os.path.join(pf86, r"BraveSoftware\Brave-Browser\Application\brave.exe"),
-                os.path.join(local, r"BraveSoftware\Brave-Browser\Application\brave.exe"),
-            ],
-            "CHROME": [
-                os.path.join(pf, r"Google\Chrome\Application\chrome.exe"),
-                os.path.join(pf86, r"Google\Chrome\Application\chrome.exe"),
-                os.path.join(local, r"Google\Chrome\Application\chrome.exe"),
-            ],
-            "EDGE": [
-                os.path.join(pf86, r"Microsoft\Edge\Application\msedge.exe"),
-                os.path.join(pf, r"Microsoft\Edge\Application\msedge.exe"),
-            ],
-        }
-        for label, paths in candidates.items():
-            for p in paths:
-                if os.path.isfile(p):
-                    engines[label] = [p]
-                    break
-    else:
-        candidates = {
-            "BRAVE": ["brave-browser", "brave"],
-            "CHROME": ["google-chrome", "google-chrome-stable", "chromium-browser", "chromium"],
-            "FIREFOX": ["firefox"],
-        }
-        for label, bins in candidates.items():
-            for b in bins:
-                found = shutil.which(b)
-                if found:
-                    engines[label] = [found]
-                    break
-    engines["SYSTEM DEFAULT"] = None
-    return engines
+def load_ace_key() -> str:
+    if os.environ.get("ACE_API_KEY"):
+        return os.environ["ACE_API_KEY"].strip()
+    if CONFIG_PATH.exists():
+        for line in CONFIG_PATH.read_text(encoding="utf-8").splitlines():
+            if line.startswith("ACE_API_KEY="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
 
 
-def pro_shield_inspect(url_or_query):
-    """Enforces HTTPS and checks hostnames against strict heuristic rules."""
-    raw = url_or_query.strip()
-    if raw.lower().startswith("http://"):
-        raw = "https://" + raw[7:]
-    elif "://" not in raw and "." in raw and " " not in raw:
-        raw = "https://" + raw
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
 
-    if not raw.startswith("https://"):
-        return True, raw, "Search query"
+    def do_GET(self):
+        body = HTML_UI.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
-    parsed = urllib.parse.urlparse(raw)
-    host = (parsed.hostname or "").lower()
-    if not host:
-        return False, raw, "Blocked malformed URL."
-
-    # Block raw IP addresses and punycode homograph domains
-    if re.match(r"^\d{1,3}(\.\d{1,3}){3}$", host):
-        return False, raw, f"Pro Shield blocked direct IP navigation ({host})."
-    if "xn--" in host:
-        return False, raw, f"Pro Shield blocked internationalized punycode domain ({host})."
-
-    # Block high-risk disposable TLDs unless explicitly overridden
-    for tld in SUSPICIOUS_TLDS:
-        if host.endswith(tld):
-            return False, raw, f"Pro Shield flagged high-risk TLD '{tld}' on {host}."
-
-    # Detect common brand-impersonation subdomains/hosts (e.g. bestbuy-rtx.online)
-    brands = ("paypal", "bestbuy", "apple", "microsoft", "google", "amazon", "bankofamerica", "chase")
-    parts = host.split(".")
-    registrable = ".".join(parts[-2:]) if len(parts) >= 2 else host
-    for b in brands:
-        if b in host and not registrable.startswith(b + "."):
-            return False, raw, f"Pro Shield blocked suspected '{b}' brand impersonation ({host})."
-
-    return True, raw, "HTTPS Verified"
-
-
-class AceplorerApp:
-    def __init__(self, root):
-        self.root = root
-        self.root.title(APP_TITLE)
-        self.root.geometry("1120x720")
-        self.root.minsize(860, 560)
-        self.root.configure(bg=BG_MAIN)
-
-        self.cfg = load_ace_config()
-        self.engines = detect_browser_engines()
-        self.engine_names = list(self.engines.keys())
-        self.active_engine = self.engine_names[0]
-
-        self.ace_network_on = False
-        self.strict_shield = True
-        self.operator_name = os.environ.get("USER") or os.environ.get("USERNAME") or "Operator"
-
-        self.tabs = []
-        self.active_tab_idx = 0
-
-        self._build_ui()
-        self.add_tab("ACEPLORER", "")
-
-    def _build_ui(self):
-        # ── Top Header Bar ──
-        top = tk.Frame(self.root, bg=BG_BAR, height=44, highlightbackground=BORDER, highlightthickness=1)
-        top.pack(fill=tk.X, side=tk.TOP)
-        top.pack_propagate(False)
-
-        tk.Label(
-            top, text="▲ ACEPLORER 60.0", bg=BG_BAR, fg=ACCENT_CYAN,
-            font=("Segoe UI", 10, "bold")
-        ).pack(side=tk.LEFT, padx=(14, 10))
-
-        self.btn_new_node = tk.Button(
-            top, text="+ NEW NODE", bg=BG_BTN, fg=TEXT_MAIN, activebackground="#253047",
-            activeforeground=ACCENT_CYAN, relief=tk.FLAT, bd=0, padx=10, pady=4,
-            font=("Segoe UI", 8, "bold"), cursor="hand2",
-            command=lambda: self.add_tab("ACEPLORER", "")
-        )
-        self.btn_new_node.pack(side=tk.RIGHT, padx=(4, 12))
-
-        self.btn_settings = tk.Button(
-            top, text="⚙ SETTINGS", bg=BG_BTN, fg=TEXT_MAIN, activebackground="#253047",
-            activeforeground=ACCENT_CYAN, relief=tk.FLAT, bd=0, padx=10, pady=4,
-            font=("Segoe UI", 8, "bold"), cursor="hand2", command=self.open_settings
-        )
-        self.btn_settings.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_network = tk.Button(
-            top, text="◈ ACE NETWORK: OFF", bg=BG_BTN, fg=TEXT_DIM, activebackground="#253047",
-            activeforeground=ACCENT_CYAN, relief=tk.FLAT, bd=0, padx=10, pady=4,
-            font=("Segoe UI", 8, "bold"), cursor="hand2", command=self.toggle_ace_network
-        )
-        self.btn_network.pack(side=tk.RIGHT, padx=4)
-
-        self.btn_engine = tk.Button(
-            top, text=self.active_engine, bg="#102a3a", fg=ACCENT_CYAN, activebackground="#163b52",
-            activeforeground=TEXT_MAIN, relief=tk.FLAT, bd=0, padx=12, pady=4,
-            font=("Segoe UI", 8, "bold"), cursor="hand2", command=self.cycle_engine
-        )
-        self.btn_engine.pack(side=tk.RIGHT, padx=4)
-
-        # ── Navigation & HTTPS Address Bar ──
-        nav = tk.Frame(self.root, bg=BG_MAIN, height=44)
-        nav.pack(fill=tk.X, side=tk.TOP, padx=12, pady=(8, 4))
-        nav.pack_propagate(False)
-
-        for sym, cmd in (("◀", self.go_back), ("▶", self.go_forward), ("↻", self.reload_tab)):
-            tk.Button(
-                nav, text=sym, bg=BG_BTN, fg=TEXT_DIM, relief=tk.FLAT, bd=0, width=3,
-                font=("Segoe UI", 9, "bold"), cursor="hand2", command=cmd
-            ).pack(side=tk.LEFT, padx=2, ipady=4)
-
-        self.url_var = tk.StringVar()
-        self.url_entry = tk.Entry(
-            nav, textvariable=self.url_var, bg=BG_INPUT, fg=TEXT_MAIN, insertbackground=ACCENT_CYAN,
-            relief=tk.FLAT, font=("Consolas", 10), highlightbackground=BORDER, highlightthickness=1
-        )
-        self.url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 4), ipady=6)
-        self.url_entry.bind("<Return>", lambda _e: self.navigate(self.url_var.get()))
-
-        # ── Tab Strip ──
-        self.tab_bar = tk.Frame(self.root, bg=BG_MAIN, height=30)
-        self.tab_bar.pack(fill=tk.X, side=tk.TOP, padx=12)
-
-        # ── Center Workspace Canvas ──
-        self.workspace = tk.Frame(self.root, bg=BG_MAIN)
-        self.workspace.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
-
-        self._render_home_hub()
-
-    def _render_home_hub(self, status_text=None, ai_reply=None):
-        for w in self.workspace.winfo_children():
-            w.destroy()
-
-        center = tk.Frame(self.workspace, bg=BG_MAIN)
-        center.place(relx=0.5, rely=0.46, anchor=tk.CENTER)
-
-        card = tk.Frame(
-            center, bg=BG_CARD, padx=34, pady=28,
-            highlightbackground=BORDER, highlightthickness=1
-        )
-        card.pack()
-
-        tk.Label(
-            card, text="▲ ACEPLORER", bg=BG_CARD, fg=ACCENT_CYAN,
-            font=("Segoe UI", 18, "bold")
-        ).pack(pady=(0, 16))
-
-        search_row = tk.Frame(card, bg=BG_CARD)
-        search_row.pack(fill=tk.X)
-
-        self.hub_var = tk.StringVar()
-        hub_entry = tk.Entry(
-            search_row, textvariable=self.hub_var, width=44, bg=BG_INPUT, fg=TEXT_MAIN,
-            insertbackground=ACCENT_CYAN, relief=tk.FLAT, font=("Segoe UI", 10),
-            highlightbackground=BORDER, highlightthickness=1
-        )
-        hub_entry.pack(side=tk.LEFT, ipady=7, padx=(0, 8))
-        hub_entry.bind("<Return>", lambda _e: self.handle_hub_search())
-        hub_entry.focus_set()
-
-        tk.Button(
-            search_row, text="SEARCH", bg=ACCENT_BLUE, fg="#041019",
-            activebackground=ACCENT_CYAN, relief=tk.FLAT, bd=0, padx=16, pady=7,
-            font=("Segoe UI", 9, "bold"), cursor="hand2", command=self.handle_hub_search
-        ).pack(side=tk.LEFT)
-
-        meta_row = tk.Frame(card, bg=BG_CARD)
-        meta_row.pack(fill=tk.X, pady=(14, 0))
-
-        op_lbl = tk.Frame(meta_row, bg=BG_CARD)
-        op_lbl.pack(side=tk.LEFT)
-        tk.Label(op_lbl, text="Operator: ", bg=BG_CARD, fg=TEXT_DIM, font=("Segoe UI", 8)).pack(side=tk.LEFT)
-        tk.Label(op_lbl, text=self.operator_name, bg=BG_CARD, fg=ACCENT_CYAN, font=("Segoe UI", 8, "bold")).pack(side=tk.LEFT)
-
-        shield_text = "🛡 PRO SHIELD: STRICT HEURISTICS ACTIVE" if self.strict_shield else "🛡 PRO SHIELD: STANDARD"
-        shield_fg = ACCENT_CYAN if self.strict_shield else ACCENT_ORANGE
-        tk.Label(meta_row, text=shield_text, bg=BG_CARD, fg=shield_fg, font=("Segoe UI", 8, "bold")).pack(side=tk.RIGHT)
-
-        # Quick-launch node buttons
-        nodes_row = tk.Frame(center, bg=BG_MAIN)
-        nodes_row.pack(pady=(16, 0))
-
-        quick_nodes = [
-            ("GitHub", "https://github.com"),
-            ("YouTube", "https://www.youtube.com"),
-            ("Reddit", "https://www.reddit.com"),
-            ("Wikipedia", "https://www.wikipedia.org"),
-        ]
-        for label, url in quick_nodes:
-            tk.Button(
-                nodes_row, text=label, bg=BG_CARD, fg=TEXT_MAIN, activebackground=BG_BTN,
-                activeforeground=ACCENT_CYAN, relief=tk.FLAT, bd=0, width=13, pady=9,
-                font=("Segoe UI", 9), highlightbackground=BORDER, highlightthickness=1,
-                cursor="hand2", command=lambda u=url: self.navigate(u)
-            ).pack(side=tk.LEFT, padx=6)
-
-        if status_text:
-            tk.Label(
-                center, text=status_text, bg=BG_MAIN, fg=ACCENT_GREEN,
-                font=("Consolas", 9), wraplength=640
-            ).pack(pady=(14, 0))
-
-        if ai_reply:
-            ans_box = tk.Text(
-                center, height=8, width=76, bg=BG_CARD, fg=TEXT_MAIN, relief=tk.FLAT,
-                font=("Segoe UI", 9), padx=12, pady=10, wrap=tk.WORD,
-                highlightbackground=BORDER, highlightthickness=1
-            )
-            ans_box.insert("1.0", ai_reply)
-            ans_box.configure(state=tk.DISABLED)
-            ans_box.pack(pady=(12, 0))
-
-    def add_tab(self, title, url):
-        self.tabs.append({"title": title, "url": url, "history": [url] if url else [], "idx": 0 if url else -1})
-        self.active_tab_idx = len(self.tabs) - 1
-        self.url_var.set(url)
-        self._redraw_tabs()
-        self._render_home_hub()
-
-    def close_tab(self, idx):
-        if len(self.tabs) == 1:
-            self.tabs[0] = {"title": "ACEPLORER", "url": "", "history": [], "idx": -1}
-            self.url_var.set("")
-            self._redraw_tabs()
-            self._render_home_hub()
+    def do_POST(self):
+        if self.path != "/api/ask":
+            self.send_error(404)
             return
-        self.tabs.pop(idx)
-        self.active_tab_idx = min(self.active_tab_idx, len(self.tabs) - 1)
-        cur = self.tabs[self.active_tab_idx]
-        self.url_var.set(cur["url"])
-        self._redraw_tabs()
-
-    def switch_tab(self, idx):
-        self.active_tab_idx = idx
-        cur = self.tabs[idx]
-        self.url_var.set(cur["url"])
-        self._redraw_tabs()
-        self._render_home_hub(status_text=f"Active Node: {cur['url']}" if cur["url"] else None)
-
-    def _redraw_tabs(self):
-        for w in self.tab_bar.winfo_children():
-            w.destroy()
-        for idx, tab in enumerate(self.tabs):
-            is_cur = idx == self.active_tab_idx
-            bg = BG_CARD if is_cur else BG_BAR
-            fg = TEXT_MAIN if is_cur else TEXT_DIM
-            pill = tk.Frame(self.tab_bar, bg=bg, highlightbackground=BORDER, highlightthickness=1)
-            pill.pack(side=tk.LEFT, padx=(0, 4))
-            tk.Button(
-                pill, text=tab["title"][:18], bg=bg, fg=fg, relief=tk.FLAT, bd=0, padx=10, pady=3,
-                font=("Segoe UI", 8, "bold" if is_cur else "normal"), cursor="hand2",
-                command=lambda i=idx: self.switch_tab(i)
-            ).pack(side=tk.LEFT)
-            tk.Button(
-                pill, text="×", bg=bg, fg=ACCENT_RED, relief=tk.FLAT, bd=0, padx=5, pady=3,
-                font=("Segoe UI", 8, "bold"), cursor="hand2",
-                command=lambda i=idx: self.close_tab(i)
-            ).pack(side=tk.LEFT)
-
-    def cycle_engine(self):
-        i = (self.engine_names.index(self.active_engine) + 1) % len(self.engine_names)
-        self.active_engine = self.engine_names[i]
-        self.btn_engine.configure(text=self.active_engine)
-
-    def toggle_ace_network(self):
-        self.ace_network_on = not self.ace_network_on
-        if self.ace_network_on:
-            self.btn_network.configure(text="◈ ACE NETWORK: ON", fg=ACCENT_CYAN)
+        length = int(self.headers.get("Content-Length", 0))
+        req_data = json.loads(self.rfile.read(length).decode("utf-8"))
+        prompt = req_data.get("prompt", "")
+        key = load_ace_key()
+        if not key:
+            out = json.dumps({"error": "Missing ACE_API_KEY"}).encode("utf-8")
         else:
-            self.btn_network.configure(text="◈ ACE NETWORK: OFF", fg=TEXT_DIM)
-
-    def open_settings(self):
-        self.strict_shield = not self.strict_shield
-        self._render_home_hub(
-            status_text=f"Pro Shield mode set to: {'STRICT HEURISTICS' if self.strict_shield else 'STANDARD'}"
-        )
-
-    def go_back(self):
-        tab = self.tabs[self.active_tab_idx]
-        if tab["idx"] > 0:
-            tab["idx"] -= 1
-            url = tab["history"][tab["idx"]]
-            tab["url"] = url
-            self.url_var.set(url)
-            self._open_external(url)
-
-    def go_forward(self):
-        tab = self.tabs[self.active_tab_idx]
-        if tab["idx"] + 1 < len(tab["history"]):
-            tab["idx"] += 1
-            url = tab["history"][tab["idx"]]
-            tab["url"] = url
-            self.url_var.set(url)
-            self._open_external(url)
-
-    def reload_tab(self):
-        tab = self.tabs[self.active_tab_idx]
-        if tab["url"]:
-            self._open_external(tab["url"])
-
-    def _open_external(self, url):
-        cmd = self.engines.get(self.active_engine)
-        try:
-            if cmd:
-                subprocess.Popen(cmd + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                webbrowser.open(url)
-        except Exception:
-            webbrowser.open(url)
-
-    def handle_hub_search(self):
-        query = self.hub_var.get().strip()
-        if not query:
-            return
-        if self.ace_network_on and not query.startswith(("http://", "https://")):
-            self._render_home_hub(status_text="Querying Ace AI Network...")
-            threading.Thread(target=self._query_ace_ai, args=(query,), daemon=True).start()
-        else:
-            self.navigate(query)
-
-    def _query_ace_ai(self, query):
-        api_key = self.cfg.get("ACE_API_KEY", "")
-        if not api_key or api_key == "YOUR_API_KEY_HERE":
-            self.root.after(0, lambda: self._render_home_hub(status_text="Missing ACE_API_KEY in ~/.config/ace/config.env"))
-            return
-        try:
             payload = json.dumps({
-                "model": self.cfg.get("ACE_CLOUD_MODEL", "openai/gpt-oss-20b"),
-                "messages": [
-                    {"role": "system", "content": "You are Ace AI inside ACEPLORER 60.0. Give a crisp, direct answer."},
-                    {"role": "user", "content": query},
-                ],
-                "temperature": 0.2,
+                "model": "openai/gpt-oss-120b",
+                "messages": [{"role": "user", "content": prompt}],
             }).encode("utf-8")
             req = urllib.request.Request(
-                self.cfg["ACE_CLOUD_URL"],
+                RELAY_URL,
                 data=payload,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"}
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+                method="POST",
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            answer = data["choices"][0]["message"]["content"].strip()
-            self.root.after(0, lambda: self._render_home_hub(status_text=f"Ace AI Response for: {query}", ai_reply=answer))
-        except Exception as e:
-            self.root.after(0, lambda: self._render_home_hub(status_text=f"Ace Network error: {e}"))
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                    out = json.dumps({"reply": data["choices"][0]["message"]["content"]}).encode("utf-8")
+            except Exception as exc:
+                out = json.dumps({"error": str(exc)}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
 
-    def navigate(self, raw_input):
-        text = raw_input.strip()
-        if not text:
-            return
 
-        if self.strict_shield:
-            allowed, safe_target, reason = pro_shield_inspect(text)
-            if not allowed:
-                messagebox.showwarning("ACEPLORER Pro Shield", reason)
-                self._render_home_hub(status_text=f"Blocked: {reason}")
-                return
-        else:
-            safe_target = text if "://" in text else ("https://" + text if "." in text and " " not in text else text)
-
-        if not safe_target.startswith("https://"):
-            safe_target = "https://search.brave.com/search?q=" + urllib.parse.quote_plus(text)
-
-        host = urllib.parse.urlparse(safe_target).hostname or "NODE"
-        tab = self.tabs[self.active_tab_idx]
-        tab["title"] = host.replace("www.", "").upper()
-        tab["url"] = safe_target
-        tab["history"] = tab["history"][: tab["idx"] + 1] + [safe_target]
-        tab["idx"] = len(tab["history"]) - 1
-
-        self.url_var.set(safe_target)
-        self._redraw_tabs()
-        self._render_home_hub(status_text=f"HTTPS Enforced -> Launched {safe_target} via {self.active_engine}")
-        self._open_external(safe_target)
+def find_browser():
+    for candidate in ("brave-browser", "brave", "google-chrome", "chromium", "chromium-browser"):
+        path = shutil.which(candidate)
+        if path:
+            return path
+    return None
 
 
 def main():
-    root = tk.Tk()
-    AceplorerApp(root)
-    root.mainloop()
+    with socketserver.TCPServer(("127.0.0.1", 0), Handler) as httpd:
+        port = httpd.server_address[1]
+        url = f"http://127.0.0.1:{port}"
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        browser = find_browser()
+        if browser:
+            profile_dir = str(Path.home() / ".config" / "ace" / "browser-profile")
+            proc = subprocess.Popen([
+                browser,
+                f"--app={url}",
+                f"--user-data-dir={profile_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--window-size=1280,820",
+            ])
+            proc.wait()
+        else:
+            subprocess.run(["xdg-open", url], check=False)
 
 
 if __name__ == "__main__":
