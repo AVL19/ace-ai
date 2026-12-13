@@ -212,9 +212,8 @@ def resolve_model_tiers():
                     tiers["200B"] = others[0]
             kimi_models = [m for m in chat_models if "kimi" in m.lower()]
             if kimi_models:
-                tiers["1T"] = kimi_models[-1]
+                tiers["1T"] = "moonshotai/kimi-k2-instruct-0905"
             else:
-                tiers["1T"] = tiers["200B"]
     except Exception:
         pass
     return tiers
