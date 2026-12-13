@@ -165,14 +165,14 @@ def resolve_model_tiers():
             "50B": CFG.get("ACE_MODEL_50B", "openai/gpt-oss-20b"),
             "120B": CFG.get("ACE_MODEL_120B", CFG.get("ACE_CLOUD_MODEL", "openai/gpt-oss-120b")),
             "200B": CFG.get("ACE_MODEL_200B", "minimaxai/minimax-m2.7"),
-            "1T": CFG.get("ACE_MODEL_1T", "<WORKING_MODEL_ID>"),
+            "1T": CFG.get("ACE_MODEL_1T", "openai/gpt-oss-120b"),
         }
     else:
         tiers = {
             "50B": CFG.get("ACE_MODEL_50B", "openrouter/free"),
             "120B": CFG.get("ACE_MODEL_120B", "openrouter/free"),
             "200B": CFG.get("ACE_MODEL_200B", "openrouter/free"),
-            "1T": CFG.get("ACE_MODEL_1T", "openrouter/free"),
+            "1T": CFG.get("ACE_MODEL_1T", "openai/gpt-oss-120b"),
         }
     api_key = CFG.get("ACE_API_KEY", "")
     if not api_key or api_key == "YOUR_API_KEY_HERE":
@@ -1093,7 +1093,7 @@ def provision_openrouter_key_pkce():
         "50B": "openrouter/free",
         "120B": "openrouter/free",
         "200B": "openrouter/free",
-        "1T": "openrouter/free",
+        "1T": "openai/gpt-oss-120b",
     })
     print(f"{GREEN}✓ Automatically generated and saved OpenRouter API key -> {CONFIG_PATH}{RESET}\n")
     return new_key
