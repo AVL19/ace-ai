@@ -1630,70 +1630,6 @@ def subscribe_email(email_addr: str):
         pass
     print(f"✓ Saved {email_addr} locally (enable /subscribe on ace-relay to send email blasts).")
 
-
-# === ACE GITHUB AUTO-UPDATER ===
-ACE_VERSION = "60.1"
-RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
-
-def check_for_updates(silent: bool = True):
-    import threading
-    def _worker():
-        try:
-            req = urllib.request.Request(
-                f"{RAW_BASE_URL}/version.json",
-                headers={"User-Agent": "ACE-CLI-Updater/1.0"},
-            )
-            with urllib.request.urlopen(req, timeout=4) as r:
-                remote = json.loads(r.read().decode("utf-8"))
-            latest = str(remote.get("version", "")).strip()
-            if latest and latest != ACE_VERSION:
-                notes = remote.get("notes", "")
-                print(f"\n\033[96m▲ Update available: v{latest} (current: v{ACE_VERSION}) — {notes}\033[0m")
-                print("\033[96m  Type /update to install automatically.\033[0m\n")
-            elif not silent:
-                print(f"✓ ACE is up to date (v{ACE_VERSION}).")
-        except Exception as exc:
-            if not silent:
-                print(f"Update check failed: {exc}")
-    if silent:
-        threading.Thread(target=_worker, daemon=True).start()
-    else:
-        _worker()
-
-def run_self_update():
-    print(f"Downloading latest ACE files from {RAW_BASE_URL}...")
-    here = Path(__file__).resolve().parent
-    targets = [
-        (here / "ace", f"{RAW_BASE_URL}/ace"),
-        (here / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
-    ]
-    if not sys.platform.startswith("win"):
-        targets.extend([
-            (Path.home() / ".local" / "bin" / "ace", f"{RAW_BASE_URL}/ace"),
-            (Path.home() / ".local" / "bin" / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
-            (Path.home() / ".config" / "ace" / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
-        ])
-    updated = 0
-    for dest, url in targets:
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "ACE-CLI-Updater/1.0"})
-            with urllib.request.urlopen(req, timeout=15) as r:
-                content = r.read()
-            if len(content) < 500:
-                continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(content)
-            if not sys.platform.startswith("win"):
-                os.chmod(dest, 0o755)
-            updated += 1
-        except Exception as exc:
-            print(f"Skipped {dest}: {exc}")
-    if updated:
-        print(f"✓ Updated {updated} file(s). Restarting ACE...")
-        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
-    else:
-        print("✗ Could not download update files from GitHub.")
-
 def main():\n    root = tk.Tk()\n    AceplorerApp(root)\n    root.mainloop()\n\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -1763,6 +1699,70 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return target
 
+
+
+# === ACE GITHUB AUTO-UPDATER ===
+ACE_VERSION = "60.1"
+RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
+
+def check_for_updates(silent: bool = True):
+    import threading
+    def _worker():
+        try:
+            req = urllib.request.Request(
+                f"{RAW_BASE_URL}/version.json",
+                headers={"User-Agent": "ACE-CLI-Updater/1.0"},
+            )
+            with urllib.request.urlopen(req, timeout=4) as r:
+                remote = json.loads(r.read().decode("utf-8"))
+            latest = str(remote.get("version", "")).strip()
+            if latest and latest != ACE_VERSION:
+                notes = remote.get("notes", "")
+                print(f"\n\033[96m▲ Update available: v{latest} (current: v{ACE_VERSION}) — {notes}\033[0m")
+                print("\033[96m  Type /update to install automatically.\033[0m\n")
+            elif not silent:
+                print(f"✓ ACE is up to date (v{ACE_VERSION}).")
+        except Exception as exc:
+            if not silent:
+                print(f"Update check failed: {exc}")
+    if silent:
+        threading.Thread(target=_worker, daemon=True).start()
+    else:
+        _worker()
+
+def run_self_update():
+    print(f"Downloading latest ACE files from {RAW_BASE_URL}...")
+    here = Path(__file__).resolve().parent
+    targets = [
+        (here / "ace", f"{RAW_BASE_URL}/ace"),
+        (here / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
+    ]
+    if not sys.platform.startswith("win"):
+        targets.extend([
+            (Path.home() / ".local" / "bin" / "ace", f"{RAW_BASE_URL}/ace"),
+            (Path.home() / ".local" / "bin" / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
+            (Path.home() / ".config" / "ace" / "aceplorer.py", f"{RAW_BASE_URL}/aceplorer.py"),
+        ])
+    updated = 0
+    for dest, url in targets:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ACE-CLI-Updater/1.0"})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                content = r.read()
+            if len(content) < 500:
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+            if not sys.platform.startswith("win"):
+                os.chmod(dest, 0o755)
+            updated += 1
+        except Exception as exc:
+            print(f"Skipped {dest}: {exc}")
+    if updated:
+        print(f"✓ Updated {updated} file(s). Restarting ACE...")
+        os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+    else:
+        print("✗ Could not download update files from GitHub.")
 
 def main():
     check_for_updates(silent=True)
