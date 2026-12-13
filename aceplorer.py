@@ -1,569 +1,159 @@
-#!/usr/bin/env python3
-import http.server
+#!/usr/bin/python3
 import json
 import os
-import shutil
-import socketserver
-import subprocess
-import threading
+import re
+import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from PyQt6.QtCore import QThread, QUrl, Qt, pyqtSignal
+from PyQt6.QtGui import QAction, QKeySequence
+from PyQt6.QtWebEngineCore import QWebEnginePage
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QSplitter,
+    QTabWidget,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
 RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 CONFIG_PATH = Path.home() / ".config" / "ace" / "config.env"
+PREFS_PATH = Path.home() / ".config" / "ace" / "aceplorer_prefs.json"
 
-HTML_UI = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ACEPLORER 60.0 // NEURAL ARCHITECT</title>
-<style>
-  :root {
-    --bg: #080c14;
-    --panel: #0f1623;
-    --card: #141d2e;
-    --border: #1e293b;
-    --accent: #00b4d8;
-    --accent-hover: #0096c7;
-    --text: #e2e8f0;
-    --muted: #64748b;
-    --danger: #ef4444;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 9px 16px;
-    background: #0b101b;
-    border-bottom: 1px solid var(--border);
-  }
-  .brand {
+ENGINES = {
+    "BRAVE": "https://search.brave.com/search?q=",
+    "GOOGLE": "https://www.google.com/search?q=",
+    "DUCKDUCKGO": "https://duckduckgo.com/?q=",
+}
+
+APP_QSS = """
+QMainWindow, QWidget {
+    background-color: #080c14;
+    color: #e2e8f0;
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+    font-size: 12px;
+}
+QWidget#topbar {
+    background-color: #0b101b;
+    border-bottom: 1px solid #1e293b;
+}
+QWidget#navbar {
+    background-color: #0f1623;
+    border-bottom: 1px solid #1e293b;
+}
+QLabel#brand {
+    color: #00b4d8;
     font-weight: 800;
     font-size: 13px;
-    letter-spacing: 0.08em;
-    color: var(--accent);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .controls { display: flex; align-items: center; gap: 8px; }
-  .pill, select.pill {
-    background: var(--card);
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 5px 11px;
+    letter-spacing: 1px;
+}
+QPushButton, QComboBox {
+    background-color: #141d2e;
+    color: #e2e8f0;
+    border: 1px solid #1e293b;
     border-radius: 6px;
-    font-size: 11px;
+    padding: 5px 11px;
     font-weight: 700;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    outline: none;
-  }
-  .pill:hover { border-color: var(--accent); }
-  .pill.engine { background: #0077b6; border-color: #0096c7; color: #ffffff; }
-  .pill.active { border-color: var(--accent); color: var(--accent); background: rgba(0,180,216,0.14); }
-  .pill.primary { background: var(--card); border-color: var(--border); color: var(--text); }
-  .pill.primary:hover { border-color: var(--accent); color: var(--accent); }
-  .navbar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
-  }
-  .nav-btn {
+    font-size: 11px;
+}
+QPushButton:hover, QComboBox:hover {
+    border-color: #00b4d8;
+    color: #ffffff;
+}
+QComboBox#engineBox {
+    background-color: #0077b6;
+    border-color: #0096c7;
+    color: #ffffff;
+}
+QPushButton#activePill {
+    border-color: #00b4d8;
+    color: #00b4d8;
+    background-color: #0d2538;
+}
+QPushButton#navBtn {
     background: transparent;
     border: none;
-    color: var(--muted);
-    width: 26px;
-    height: 26px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 13px;
-  }
-  .nav-btn:hover { background: var(--card); color: var(--text); }
-  .url-input {
-    flex: 1;
-    background: #080c14;
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 7px 14px;
+    color: #94a3b8;
+    font-size: 14px;
+    padding: 4px 8px;
+}
+QPushButton#navBtn:hover {
+    background-color: #141d2e;
+    color: #ffffff;
+}
+QLineEdit#urlBar {
+    background-color: #080c14;
+    color: #e2e8f0;
+    border: 1px solid #1e293b;
     border-radius: 8px;
+    padding: 6px 14px;
     font-size: 12px;
-    outline: none;
-  }
-  .url-input:focus { border-color: var(--accent); }
-  .tabbar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 16px;
-    background: #0b101b;
-    border-bottom: 1px solid var(--border);
-    overflow-x: auto;
-  }
-  .tab {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    padding: 5px 12px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 700;
-    cursor: pointer;
-    user-select: none;
-  }
-  .tab.active {
-    background: var(--card);
-    border-color: var(--border);
-    color: var(--text);
-  }
-  .tab-close {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    background: #ef4444;
-    border-radius: 2px;
-  }
-  .center {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    overflow-y: auto;
-  }
-  .hub-card {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 32px 36px;
-    width: 100%;
-    max-width: 580px;
-    box-shadow: 0 24px 50px rgba(0,0,0,0.5);
-  }
-  .hub-title {
-    text-align: center;
-    font-size: 24px;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    color: var(--accent);
-    margin-bottom: 22px;
-  }
-  .search-row { display: flex; gap: 10px; }
-  .search-box {
-    flex: 1;
-    background: #080c14;
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 12px 16px;
-    border-radius: 8px;
-    font-size: 13px;
-    outline: none;
-  }
-  .search-box:focus { border-color: var(--accent); }
-  .search-btn {
-    background: var(--accent);
-    color: #041019;
+}
+QLineEdit#urlBar:focus {
+    border-color: #00b4d8;
+}
+QTabWidget::pane {
     border: none;
-    padding: 0 22px;
-    border-radius: 8px;
-    font-weight: 800;
-    font-size: 12px;
-    letter-spacing: 0.06em;
-    cursor: pointer;
-  }
-  .search-btn:hover { background: var(--accent-hover); }
-  .meta {
-    display: flex;
-    justify-content: space-between;
-    margin-top: 14px;
-    font-size: 11px;
-    color: var(--muted);
-  }
-  .meta b { color: var(--accent); }
-  .shield { color: var(--accent); font-weight: 700; }
-  .shortcuts {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 12px;
-    width: 100%;
-    max-width: 580px;
-    margin-top: 16px;
-  }
-  .shortcut {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 12px;
-    border-radius: 10px;
-    text-align: center;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    text-decoration: none;
-  }
-  .shortcut:hover { border-color: var(--accent); color: var(--accent); }
-  .ai-panel {
-    margin-top: 16px;
-    width: 100%;
-    max-width: 580px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px;
-    display: none;
-  }
-  .ai-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    font-size: 11px;
-    font-weight: 700;
-    color: var(--accent);
-    margin-bottom: 10px;
-  }
-  .ai-output {
-    font-size: 13px;
-    line-height: 1.55;
-    white-space: pre-wrap;
-    max-height: 230px;
-    overflow-y: auto;
-    color: var(--text);
-  }
-  .modal-backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgba(0,0,0,0.65);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    z-index: 50;
-  }
-  .modal {
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 22px;
-    width: 400px;
-  }
-  .modal h3 { font-size: 14px; color: var(--accent); margin-bottom: 14px; letter-spacing: 0.06em; }
-  .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-  .field input, .field select {
-    width: 100%;
-    background: #080c14;
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 8px 10px;
+    background-color: #080c14;
+}
+QTabBar {
+    background-color: #0b101b;
+}
+QTabBar::tab {
+    background-color: #0f1623;
+    color: #64748b;
+    border: 1px solid #1e293b;
     border-radius: 6px;
-    font-size: 12px;
-  }
-</style>
-</head>
-<body>
-  <div class="topbar">
-    <div class="brand">▲ ACEPLORER 60.0</div>
-    <div class="controls">
-      <select class="pill engine" id="engineSelect" onchange="savePrefs()">
-        <option value="brave">BRAVE</option>
-        <option value="google">GOOGLE</option>
-        <option value="ddg">DUCKDUCKGO</option>
-      </select>
-      <button class="pill" id="aiModeBtn" onclick="toggleAiMode()">⚙ ACE NETWORK: OFF</button>
-      <button class="pill" onclick="openSettings()">⚙ SETTINGS</button>
-      <button class="pill primary" onclick="addNode()">+ NEW NODE</button>
-    </div>
-  </div>
-
-  <div class="navbar">
-    <button class="nav-btn" title="Back" onclick="navHistory(-1)">←</button>
-    <button class="nav-btn" title="Forward" onclick="navHistory(1)">→</button>
-    <button class="nav-btn" title="Reload" onclick="resetNode()">↻</button>
-    <input class="url-input" id="topUrl" placeholder="Search or enter web URL (HTTPS Enforced)..." onkeydown="if(event.key==='Enter') executeQuery(this.value)" />
-  </div>
-
-  <div class="tabbar" id="tabBar"></div>
-
-  <div class="center">
-    <div class="hub-card">
-      <div class="hub-title">▲ ACEPLORER</div>
-      <div class="search-row">
-        <input class="search-box" id="mainQuery" placeholder="Explore web or query Ace AI..." autofocus onkeydown="if(event.key==='Enter') executeQuery(this.value)" />
-        <button class="search-btn" onclick="executeQuery(document.getElementById('mainQuery').value)">SEARCH</button>
-      </div>
-      <div class="meta">
-        <span>Operator: <b id="operatorLabel">Aryansh</b></span>
-        <span class="shield" id="shieldLabel">🛡 PRO SHIELD: STRICT HEURISTICS ACTIVE</span>
-      </div>
-    </div>
-
-    <div class="shortcuts">
-      <a class="shortcut" href="https://github.com" target="_blank" rel="noopener">GitHub</a>
-      <a class="shortcut" href="https://www.youtube.com" target="_blank" rel="noopener">YouTube</a>
-      <a class="shortcut" href="https://www.reddit.com" target="_blank" rel="noopener">Reddit</a>
-      <a class="shortcut" href="https://www.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a>
-    </div>
-
-    <div class="ai-panel" id="aiPanel">
-      <div class="ai-header">
-        <span id="aiModelBadge">ACE NEURAL RELAY // 120B</span>
-        <button class="pill" onclick="document.getElementById('aiPanel').style.display='none'">CLEAR</button>
-      </div>
-      <div class="ai-output" id="aiOutput"></div>
-    </div>
-  </div>
-
-  <div class="modal-backdrop" id="settingsModal">
-    <div class="modal">
-      <h3>⚙ NEURAL ARCHITECT SETTINGS</h3>
-      <div class="field">
-        <label>OPERATOR CALLSIGN</label>
-        <input id="setOperator" value="Aryansh" />
-      </div>
-      <div class="field">
-        <label>ACE AI MODEL TIER</label>
-        <select id="setModel">
-          <option value="openai/gpt-oss-120b">120B (High-Speed Agentic)</option>
-          <option value="moonshotai/kimi-k2-instruct-0905">1T (Deep Reasoning)</option>
-        </select>
-      </div>
-      <div class="field">
-        <label>PRO SHIELD MODE</label>
-        <select id="setShield">
-          <option value="strict">STRICT HEURISTICS ACTIVE</option>
-          <option value="standard">HTTPS UPGRADE ONLY</option>
-        </select>
-      </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px;">
-        <button class="pill" onclick="closeSettings()">CANCEL</button>
-        <button class="pill engine" onclick="applySettings()">SAVE</button>
-      </div>
-    </div>
-  </div>
-
-<script>
-  const ENGINES = {
-    brave: 'https://search.brave.com/search?q=',
-    google: 'https://www.google.com/search?q=',
-    ddg: 'https://duckduckgo.com/?q='
-  };
-
-  let nodes = [{ id: 1, title: 'ACEPLORER', history: [''], idx: 0, aiOutput: '' }];
-  let activeId = 1;
-  let nextId = 2;
-  let aiMode = false;
-  let prefs = JSON.parse(localStorage.getItem('aceplorer_prefs') || '{}');
-
-  function init() {
-    if (prefs.operator) document.getElementById('operatorLabel').textContent = prefs.operator;
-    if (prefs.engine) document.getElementById('engineSelect').value = prefs.engine;
-    if (prefs.shield === 'standard') {
-      document.getElementById('shieldLabel').innerHTML = '🛡 PRO SHIELD: HTTPS ENFORCED';
-    }
-    renderTabs();
-  }
-
-  function currentNode() {
-    return nodes.find(n => n.id === activeId) || nodes[0];
-  }
-
-  function renderTabs() {
-    const bar = document.getElementById('tabBar');
-    bar.innerHTML = '';
-    nodes.forEach(node => {
-      const el = document.createElement('div');
-      el.className = 'tab' + (node.id === activeId ? ' active' : '');
-      el.innerHTML = `<span>${node.title}</span><span class="tab-close" onclick="closeNode(event, ${node.id})"></span>`;
-      el.onclick = () => switchNode(node.id);
-      bar.appendChild(el);
-    });
-  }
-
-  function addNode() {
-    const node = { id: nextId++, title: 'ACEPLORER', history: [''], idx: 0, aiOutput: '' };
-    nodes.push(node);
-    switchNode(node.id);
-  }
-
-  function switchNode(id) {
-    activeId = id;
-    const node = currentNode();
-    const curUrl = node.history[node.idx] || '';
-    document.getElementById('topUrl').value = curUrl;
-    document.getElementById('mainQuery').value = curUrl;
-    const panel = document.getElementById('aiPanel');
-    if (node.aiOutput) {
-      panel.style.display = 'block';
-      document.getElementById('aiOutput').textContent = node.aiOutput;
-    } else {
-      panel.style.display = 'none';
-    }
-    renderTabs();
-  }
-
-  function closeNode(e, id) {
-    e.stopPropagation();
-    if (nodes.length <= 1) return;
-    nodes = nodes.filter(n => n.id !== id);
-    if (activeId === id) activeId = nodes[nodes.length - 1].id;
-    switchNode(activeId);
-  }
-
-  function navHistory(delta) {
-    const node = currentNode();
-    const nextIdx = node.idx + delta;
-    if (nextIdx >= 0 && nextIdx < node.history.length) {
-      node.idx = nextIdx;
-      const val = node.history[node.idx];
-      document.getElementById('topUrl').value = val;
-      document.getElementById('mainQuery').value = val;
-    }
-  }
-
-  function resetNode() {
-    const node = currentNode();
-    node.title = 'ACEPLORER';
-    node.aiOutput = '';
-    document.getElementById('topUrl').value = '';
-    document.getElementById('mainQuery').value = '';
-    document.getElementById('aiPanel').style.display = 'none';
-    renderTabs();
-  }
-
-  function toggleAiMode() {
-    aiMode = !aiMode;
-    const btn = document.getElementById('aiModeBtn');
-    btn.innerHTML = aiMode ? '⚙ ACE NETWORK: ON' : '⚙ ACE NETWORK: OFF';
-    btn.classList.toggle('active', aiMode);
-  }
-
-  function inspectProShield(raw) {
-    const lower = raw.toLowerCase();
-    if (/^(javascript|data|file|vbscript):/.test(lower)) {
-      return { ok: false, reason: 'Blocked dangerous URI scheme' };
-    }
-    if ((prefs.shield || 'strict') === 'strict' && /^https?:\/\/\d{1,3}(\.\d{1,3}){3}/.test(lower)) {
-      return { ok: false, reason: 'Strict Heuristics blocked raw IP literal URL' };
-    }
-    return { ok: true };
-  }
-
-  async function executeQuery(raw) {
-    const q = (raw || '').trim();
-    if (!q) return;
-    const check = inspectProShield(q);
-    if (!check.ok) {
-      alert('Pro Shield: ' + check.reason);
-      return;
-    }
-
-    const node = currentNode();
-    node.history = node.history.slice(0, node.idx + 1);
-    node.history.push(q);
-    node.idx = node.history.length - 1;
-    document.getElementById('topUrl').value = q;
-
-    if (aiMode || q.startsWith('?')) {
-      const prompt = q.startsWith('?') ? q.slice(1).trim() : q;
-      const model = prefs.model || 'openai/gpt-oss-120b';
-      const tier = model.includes('120b') ? '120B' : '1T';
-      node.title = prompt.slice(0, 18).toUpperCase() || 'ACE AI';
-      renderTabs();
-      const panel = document.getElementById('aiPanel');
-      const out = document.getElementById('aiOutput');
-      document.getElementById('aiModelBadge').textContent = `ACE NEURAL RELAY // ${tier}`;
-      panel.style.display = 'block';
-      out.textContent = `Querying ACE AI (${tier})...`;
-      try {
-        const res = await fetch('/api/ask', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, model })
-        });
-        const data = await res.json();
-        const reply = data.reply || data.error || 'No response';
-        node.aiOutput = reply;
-        out.textContent = reply;
-      } catch (err) {
-        out.textContent = 'Relay connection failed: ' + err;
-      }
-      return;
-    }
-
-    let target = q;
-    if (target.startsWith('http://')) {
-      target = 'https://' + target.slice(7);
-    } else if (!target.startsWith('https://')) {
-      const engine = document.getElementById('engineSelect').value || 'brave';
-      target = (target.includes('.') && !target.includes(' '))
-        ? 'https://' + target
-        : (ENGINES[engine] || ENGINES.brave) + encodeURIComponent(target);
-    }
-
-    try {
-      node.title = new URL(target).hostname.replace(/^www\./, '').toUpperCase();
-    } catch (_) {
-      node.title = 'WEB NODE';
-    }
-    renderTabs();
-    window.open(target, '_blank', 'noopener');
-  }
-
-  function openSettings() {
-    document.getElementById('setOperator').value = prefs.operator || 'Aryansh';
-    document.getElementById('setModel').value = prefs.model || 'openai/gpt-oss-120b';
-    document.getElementById('setShield').value = prefs.shield || 'strict';
-    document.getElementById('settingsModal').style.display = 'flex';
-  }
-
-  function closeSettings() {
-    document.getElementById('settingsModal').style.display = 'none';
-  }
-
-  function savePrefs() {
-    prefs.engine = document.getElementById('engineSelect').value;
-    localStorage.setItem('aceplorer_prefs', JSON.stringify(prefs));
-  }
-
-  function applySettings() {
-    prefs.operator = document.getElementById('setOperator').value.trim() || 'Aryansh';
-    prefs.model = document.getElementById('setModel').value;
-    prefs.shield = document.getElementById('setShield').value;
-    prefs.engine = document.getElementById('engineSelect').value;
-    localStorage.setItem('aceplorer_prefs', JSON.stringify(prefs));
-    document.getElementById('operatorLabel').textContent = prefs.operator;
-    document.getElementById('shieldLabel').innerHTML = prefs.shield === 'strict'
-      ? '🛡 PRO SHIELD: STRICT HEURISTICS ACTIVE'
-      : '🛡 PRO SHIELD: HTTPS ENFORCED';
-    closeSettings();
-  }
-
-  document.addEventListener('keydown', e => {
-    if (e.ctrlKey && e.key.toLowerCase() === 't') { e.preventDefault(); addNode(); }
-  });
-
-  init();
-</script>
-</body>
-</html>
+    padding: 5px 14px;
+    margin: 5px 3px;
+    font-weight: 700;
+    font-size: 11px;
+}
+QTabBar::tab:selected {
+    background-color: #141d2e;
+    color: #f8fafc;
+    border-color: #00b4d8;
+}
+QTextEdit {
+    background-color: #0f1623;
+    color: #e2e8f0;
+    border: 1px solid #1e293b;
+    border-radius: 8px;
+    padding: 8px;
+}
 """
+
+
+def load_prefs() -> dict:
+    if PREFS_PATH.exists():
+        try:
+            return json.loads(PREFS_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "operator": "Aryansh",
+        "engine": "BRAVE",
+        "model": "openai/gpt-oss-120b",
+        "shield": "strict",
+    }
+
+
+def save_prefs(prefs: dict):
+    PREFS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PREFS_PATH.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
 
 
 def load_ace_key() -> str:
@@ -576,98 +166,515 @@ def load_ace_key() -> str:
     return ""
 
 
-class Handler(http.server.BaseHTTPRequestHandler):
-    def log_message(self, format, *args):
-        pass
+def inspect_pro_shield(raw: str, strict: bool = True):
+    text = raw.strip()
+    if not text:
+        return False, "", "Empty query"
+    lower = text.lower()
+    if re.match(r"^(javascript|file|data|vbscript):", lower):
+        return False, "", f"Blocked unsafe scheme: {text.split(':', 1)[0]}"
+    if strict and re.match(r"^https?://\d{1,3}(\.\d{1,3}){3}", lower):
+        return False, "", "Strict Heuristics blocked raw IP address URL"
+    return True, text, ""
 
-    def do_GET(self):
-        body = HTML_UI.encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
-    def do_POST(self):
-        if self.path != "/api/ask":
-            self.send_error(404)
-            return
-        length = int(self.headers.get("Content-Length", 0))
-        req_data = json.loads(self.rfile.read(length).decode("utf-8"))
-        prompt = req_data.get("prompt", "")
-        model = req_data.get("model", "openai/gpt-oss-120b")
+def build_hub_html(operator: str, shield_mode: str) -> str:
+    shield_text = (
+        "PRO SHIELD: STRICT HEURISTICS ACTIVE"
+        if shield_mode == "strict"
+        else "PRO SHIELD: HTTPS ENFORCED"
+    )
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+  body {{
+    background: #080c14;
+    color: #e2e8f0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }}
+  .hub-card {{
+    background: #0f1623;
+    border: 1px solid #1e293b;
+    border-radius: 14px;
+    padding: 34px 38px;
+    width: 92%;
+    max-width: 580px;
+    box-shadow: 0 24px 50px rgba(0,0,0,0.55);
+  }}
+  .title {{
+    text-align: center;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    color: #00b4d8;
+    margin-bottom: 22px;
+  }}
+  .row {{ display: flex; gap: 10px; }}
+  input {{
+    flex: 1;
+    background: #080c14;
+    border: 1px solid #1e293b;
+    color: #e2e8f0;
+    padding: 12px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    outline: none;
+  }}
+  input:focus {{ border-color: #00b4d8; }}
+  button {{
+    background: #00b4d8;
+    color: #041019;
+    border: none;
+    padding: 0 22px;
+    border-radius: 8px;
+    font-weight: 800;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    cursor: pointer;
+  }}
+  button:hover {{ background: #0096c7; }}
+  .meta {{
+    display: flex;
+    justify-content: space-between;
+    margin-top: 14px;
+    font-size: 11px;
+    color: #64748b;
+  }}
+  .meta b {{ color: #00b4d8; }}
+  .shield {{ color: #00b4d8; font-weight: 700; }}
+  .shortcuts {{
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    width: 92%;
+    max-width: 580px;
+    margin-top: 16px;
+  }}
+  .sc {{
+    background: #0f1623;
+    border: 1px solid #1e293b;
+    color: #e2e8f0;
+    padding: 12px;
+    border-radius: 10px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+  }}
+  .sc:hover {{ border-color: #00b4d8; color: #00b4d8; }}
+</style>
+</head>
+<body>
+  <div class="hub-card">
+    <div class="title">▲ ACEPLORER</div>
+    <div class="row">
+      <input id="q" placeholder="Explore web or query Ace AI..." autofocus
+             onkeydown="if(event.key==='Enter') submitQuery()" />
+      <button onclick="submitQuery()">SEARCH</button>
+    </div>
+    <div class="meta">
+      <span>Operator: <b>{operator}</b></span>
+      <span class="shield">🛡 {shield_text}</span>
+    </div>
+  </div>
+  <div class="shortcuts">
+    <a class="sc" href="https://github.com">GitHub</a>
+    <a class="sc" href="https://www.youtube.com">YouTube</a>
+    <a class="sc" href="https://www.reddit.com">Reddit</a>
+    <a class="sc" href="https://www.wikipedia.org">Wikipedia</a>
+  </div>
+  <script>
+    function submitQuery() {{
+      const val = document.getElementById('q').value.trim();
+      if (val) window.location.href = 'ace://query?q=' + encodeURIComponent(val);
+    }}
+  </script>
+</body>
+</html>"""
+
+
+class AceAiThread(QThread):
+    completed = pyqtSignal(str)
+
+    def __init__(self, prompt: str, model: str, page_context: str):
+        super().__init__()
+        self.prompt = prompt
+        self.model = model
+        self.page_context = page_context
+
+    def run(self):
         key = load_ace_key()
         if not key:
-            out = json.dumps({"error": "Missing ACE_API_KEY in ~/.config/ace/config.env"}).encode("utf-8")
-        else:
-            payload = json.dumps({
-                "model": model,
-                "messages": [{"role": "user", "content": prompt}],
-            }).encode("utf-8")
-            req = urllib.request.Request(
-                RELAY_URL,
-                data=payload,
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=30) as resp:
-                    data = json.loads(resp.read().decode("utf-8"))
-                    out = json.dumps({"reply": data["choices"][0]["message"]["content"]}).encode("utf-8")
-            except Exception as exc:
-                out = json.dumps({"error": str(exc)}).encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(out)))
-        self.end_headers()
-        self.wfile.write(out)
-
-
-def find_browser():
-    for candidate in ("brave-browser", "brave", "google-chrome", "chromium", "chromium-browser"):
-        path = shutil.which(candidate)
-        if path:
-            return path
-    return None
-
-
-class ReusableTCPServer(socketserver.TCPServer):
-    allow_reuse_address = True
-
-
-def launch_window(url: str):
-    browser = find_browser()
-    if browser:
-        profile_dir = str(Path.home() / ".config" / "ace" / "browser-profile")
-        subprocess.Popen(
-            [
-                browser,
-                f"--app={url}",
-                f"--user-data-dir={profile_dir}",
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--window-size=1280,820",
+            self.completed.emit("Missing ACE_API_KEY in ~/.config/ace/config.env")
+            return
+        user_msg = self.prompt
+        if self.page_context and not self.page_context.startswith("data:"):
+            user_msg = f"[Active Page: {self.page_context}]\n\n{self.prompt}"
+        payload = json.dumps({
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are ACE AI inside ACEPLORER 60.0. Give direct, concise answers.",
+                },
+                {"role": "user", "content": user_msg},
             ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            RELAY_URL,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {key}",
+            },
+            method="POST",
         )
-    else:
-        subprocess.run(["xdg-open", url], check=False)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                self.completed.emit(data["choices"][0]["message"]["content"])
+        except Exception as exc:
+            self.completed.emit(f"ACE Relay error: {exc}")
+
+
+class ShieldedPage(QWebEnginePage):
+    def __init__(self, browser_win, view):
+        super().__init__(view)
+        self.browser_win = browser_win
+        self.view = view
+
+    def acceptNavigationRequest(self, url: QUrl, nav_type, is_main_frame: bool) -> bool:
+        raw = url.toString()
+        if raw.startswith("ace://query"):
+            parsed = urllib.parse.urlparse(raw)
+            q = urllib.parse.parse_qs(parsed.query).get("q", [""])[0]
+            if q:
+                self.browser_win.handle_input(q, target_view=self.view)
+            return False
+
+        if raw.startswith(("about:", "data:")):
+            return True
+
+        strict = self.browser_win.prefs.get("shield", "strict") == "strict"
+        ok, _, reason = inspect_pro_shield(raw, strict=strict)
+        if not ok:
+            QMessageBox.warning(self.browser_win, "ACEPLORER Pro Shield", reason)
+            return False
+
+        if raw.startswith("http://"):
+            upgraded = QUrl("https://" + raw[7:])
+            self.view.setUrl(upgraded)
+            return False
+
+        return True
+
+    def createWindow(self, win_type):
+        return self.browser_win.new_node(open_hub=False).page()
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, parent, prefs: dict):
+        super().__init__(parent)
+        self.setWindowTitle("NEURAL ARCHITECT SETTINGS")
+        self.setMinimumWidth(380)
+        layout = QFormLayout(self)
+
+        self.op_edit = QLineEdit(prefs.get("operator", "Aryansh"))
+        self.model_box = QComboBox()
+        self.model_box.addItem("120B (High-Speed Agentic)", "openai/gpt-oss-120b")
+        self.model_box.addItem("1T (Deep Reasoning)", "moonshotai/kimi-k2-instruct-0905")
+        idx = self.model_box.findData(prefs.get("model", "openai/gpt-oss-120b"))
+        if idx >= 0:
+            self.model_box.setCurrentIndex(idx)
+
+        self.shield_box = QComboBox()
+        self.shield_box.addItem("STRICT HEURISTICS ACTIVE", "strict")
+        self.shield_box.addItem("HTTPS UPGRADE ONLY", "standard")
+        s_idx = self.shield_box.findData(prefs.get("shield", "strict"))
+        if s_idx >= 0:
+            self.shield_box.setCurrentIndex(s_idx)
+
+        layout.addRow("OPERATOR CALLSIGN:", self.op_edit)
+        layout.addRow("ACE AI MODEL TIER:", self.model_box)
+        layout.addRow("PRO SHIELD MODE:", self.shield_box)
+
+        btn_row = QHBoxLayout()
+        save_btn = QPushButton("SAVE")
+        save_btn.setObjectName("activePill")
+        cancel_btn = QPushButton("CANCEL")
+        save_btn.clicked.connect(self.accept)
+        cancel_btn.clicked.connect(self.reject)
+        btn_row.addStretch()
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        layout.addRow(btn_row)
+
+
+class AceplorerWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.prefs = load_prefs()
+        self.ai_network_on = False
+        self.setWindowTitle("ACEPLORER 60.0 // NEURAL ARCHITECT")
+        self.resize(1380, 860)
+
+        root = QWidget()
+        self.setCentralWidget(root)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Topbar
+        topbar = QWidget()
+        topbar.setObjectName("topbar")
+        top_layout = QHBoxLayout(topbar)
+        top_layout.setContentsMargins(14, 8, 14, 8)
+        top_layout.setSpacing(8)
+
+        brand = QLabel("▲ ACEPLORER 60.0")
+        brand.setObjectName("brand")
+
+        self.engine_box = QComboBox()
+        self.engine_box.setObjectName("engineBox")
+        self.engine_box.addItems(["BRAVE", "GOOGLE", "DUCKDUCKGO"])
+        self.engine_box.setCurrentText(self.prefs.get("engine", "BRAVE"))
+        self.engine_box.currentTextChanged.connect(self.on_engine_changed)
+
+        self.ai_btn = QPushButton("⚙ ACE NETWORK: OFF")
+        self.ai_btn.clicked.connect(self.toggle_ai_network)
+
+        settings_btn = QPushButton("⚙ SETTINGS")
+        settings_btn.clicked.connect(self.open_settings)
+
+        new_node_btn = QPushButton("+ NEW NODE")
+        new_node_btn.clicked.connect(lambda: self.new_node(open_hub=True))
+
+        top_layout.addWidget(brand)
+        top_layout.addStretch()
+        top_layout.addWidget(self.engine_box)
+        top_layout.addWidget(self.ai_btn)
+        top_layout.addWidget(settings_btn)
+        top_layout.addWidget(new_node_btn)
+        outer.addWidget(topbar)
+
+        # Navbar
+        navbar = QWidget()
+        navbar.setObjectName("navbar")
+        nav_layout = QHBoxLayout(navbar)
+        nav_layout.setContentsMargins(14, 7, 14, 7)
+        nav_layout.setSpacing(6)
+
+        back_btn = QPushButton("←")
+        back_btn.setObjectName("navBtn")
+        fwd_btn = QPushButton("→")
+        fwd_btn.setObjectName("navBtn")
+        reload_btn = QPushButton("↻")
+        reload_btn.setObjectName("navBtn")
+        home_btn = QPushButton("⌂")
+        home_btn.setObjectName("navBtn")
+
+        self.url_bar = QLineEdit()
+        self.url_bar.setObjectName("urlBar")
+        self.url_bar.setPlaceholderText("Search or enter web URL (HTTPS Enforced)...")
+
+        back_btn.clicked.connect(lambda: self.current_view().back())
+        fwd_btn.clicked.connect(lambda: self.current_view().forward())
+        reload_btn.clicked.connect(lambda: self.current_view().reload())
+        home_btn.clicked.connect(lambda: self.load_hub(self.current_view()))
+        self.url_bar.returnPressed.connect(lambda: self.handle_input(self.url_bar.text()))
+
+        nav_layout.addWidget(back_btn)
+        nav_layout.addWidget(fwd_btn)
+        nav_layout.addWidget(reload_btn)
+        nav_layout.addWidget(home_btn)
+        nav_layout.addWidget(self.url_bar, 1)
+        outer.addWidget(navbar)
+
+        # Main splitter: Browser tabs + ACE Network AI drawer
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        outer.addWidget(self.splitter, 1)
+
+        self.tabs = QTabWidget()
+        self.tabs.setTabsClosable(True)
+        self.tabs.setMovable(True)
+        self.tabs.tabCloseRequested.connect(self.close_node)
+        self.tabs.currentChanged.connect(self.on_tab_changed)
+        self.splitter.addWidget(self.tabs)
+
+        # ACE Network Sidebar
+        self.ai_drawer = QWidget()
+        ai_layout = QVBoxLayout(self.ai_drawer)
+        ai_layout.setContentsMargins(10, 10, 10, 10)
+        self.ai_header = QLabel("▲ ACE NEURAL RELAY // 120B")
+        self.ai_header.setStyleSheet("color: #00b4d8; font-weight: 800; font-size: 12px;")
+        self.ai_log = QTextEdit()
+        self.ai_log.setReadOnly(True)
+        self.ai_log.setPlaceholderText("Ask ACE AI anything or ask about the active tab...")
+        self.ai_prompt_box = QLineEdit()
+        self.ai_prompt_box.setObjectName("urlBar")
+        self.ai_prompt_box.setPlaceholderText("Query ACE AI...")
+        self.ai_prompt_box.returnPressed.connect(
+            lambda: self.query_ace_ai(self.ai_prompt_box.text())
+        )
+        ai_layout.addWidget(self.ai_header)
+        ai_layout.addWidget(self.ai_log, 1)
+        ai_layout.addWidget(self.ai_prompt_box)
+        self.ai_drawer.setMaximumWidth(390)
+        self.ai_drawer.hide()
+        self.splitter.addWidget(self.ai_drawer)
+
+        shortcut_new = QAction(self)
+        shortcut_new.setShortcut(QKeySequence("Ctrl+T"))
+        shortcut_new.triggered.connect(lambda: self.new_node(open_hub=True))
+        self.addAction(shortcut_new)
+
+        self.new_node(open_hub=True)
+
+    def current_view(self) -> QWebEngineView:
+        return self.tabs.currentWidget()
+
+    def load_hub(self, view: QWebEngineView):
+        html = build_hub_html(
+            self.prefs.get("operator", "Aryansh"),
+            self.prefs.get("shield", "strict"),
+        )
+        view.setHtml(html)
+        idx = self.tabs.indexOf(view)
+        if idx != -1:
+            self.tabs.setTabText(idx, "ACEPLORER")
+        if view == self.current_view():
+            self.url_bar.clear()
+
+    def new_node(self, open_hub: bool = True) -> QWebEngineView:
+        view = QWebEngineView()
+        page = ShieldedPage(self, view)
+        view.setPage(page)
+        idx = self.tabs.addTab(view, "ACEPLORER")
+        self.tabs.setCurrentIndex(idx)
+        view.urlChanged.connect(lambda u, v=view: self.on_url_changed(v, u))
+        view.titleChanged.connect(lambda t, v=view: self.on_title_changed(v, t))
+        if open_hub:
+            self.load_hub(view)
+        return view
+
+    def close_node(self, idx: int):
+        if self.tabs.count() > 1:
+            w = self.tabs.widget(idx)
+            self.tabs.removeTab(idx)
+            w.deleteLater()
+
+    def on_tab_changed(self, _idx: int):
+        view = self.current_view()
+        if not view:
+            return
+        u = view.url().toString()
+        self.url_bar.setText("" if u.startswith(("data:", "about:")) else u)
+
+    def on_url_changed(self, view: QWebEngineView, qurl: QUrl):
+        u = qurl.toString()
+        if view == self.current_view():
+            self.url_bar.setText("" if u.startswith(("data:", "about:")) else u)
+
+    def on_title_changed(self, view: QWebEngineView, title: str):
+        idx = self.tabs.indexOf(view)
+        if idx == -1 or not title:
+            return
+        if view.url().toString().startswith("data:"):
+            self.tabs.setTabText(idx, "ACEPLORER")
+        else:
+            clean = title.strip().upper()
+            self.tabs.setTabText(idx, (clean[:18] + "…") if len(clean) > 19 else clean)
+
+    def on_engine_changed(self, engine: str):
+        self.prefs["engine"] = engine
+        save_prefs(self.prefs)
+
+    def toggle_ai_network(self):
+        self.ai_network_on = not self.ai_network_on
+        if self.ai_network_on:
+            self.ai_btn.setText("⚙ ACE NETWORK: ON")
+            self.ai_btn.setObjectName("activePill")
+            self.ai_drawer.show()
+            self.ai_prompt_box.setFocus()
+        else:
+            self.ai_btn.setText("⚙ ACE NETWORK: OFF")
+            self.ai_btn.setObjectName("")
+            self.ai_drawer.hide()
+        self.ai_btn.style().unpolish(self.ai_btn)
+        self.ai_btn.style().polish(self.ai_btn)
+
+    def query_ace_ai(self, prompt: str):
+        q = prompt.strip()
+        if not q:
+            return
+        self.ai_prompt_box.clear()
+        if not self.ai_drawer.isVisible():
+            self.toggle_ai_network()
+        model = self.prefs.get("model", "openai/gpt-oss-120b")
+        tier = "120B" if "120b" in model else "1T"
+        self.ai_header.setText(f"▲ ACE NEURAL RELAY // {tier}")
+        self.ai_log.append(f"<b style='color:#00b4d8;'>Operator:</b> {q}")
+        ctx = self.url_bar.text().strip()
+        self.worker = AceAiThread(q, model, ctx)
+        self.worker.completed.connect(
+            lambda ans: self.ai_log.append(f"<b style='color:#38bdf8;'>ACE ({tier}):</b> {ans}<br>")
+        )
+        self.worker.start()
+
+    def handle_input(self, raw: str, target_view: QWebEngineView = None):
+        view = target_view or self.current_view()
+        q = raw.strip()
+        if not q:
+            return
+        if self.ai_network_on or q.startswith("?"):
+            self.query_ace_ai(q[1:] if q.startswith("?") else q)
+            return
+
+        strict = self.prefs.get("shield", "strict") == "strict"
+        ok, clean, reason = inspect_pro_shield(q, strict=strict)
+        if not ok:
+            QMessageBox.warning(self, "ACEPLORER Pro Shield", reason)
+            return
+
+        if clean.startswith("http://"):
+            target = "https://" + clean[7:]
+        elif clean.startswith("https://"):
+            target = clean
+        elif "." in clean and " " not in clean:
+            target = "https://" + clean
+        else:
+            base = ENGINES.get(self.engine_box.currentText(), ENGINES["BRAVE"])
+            target = base + urllib.parse.quote_plus(clean)
+
+        view.setUrl(QUrl(target))
+
+    def open_settings(self):
+        dlg = SettingsDialog(self, self.prefs)
+        if dlg.exec():
+            self.prefs["operator"] = dlg.op_edit.text().strip() or "Aryansh"
+            self.prefs["model"] = dlg.model_box.currentData()
+            self.prefs["shield"] = dlg.shield_box.currentData()
+            save_prefs(self.prefs)
+            for i in range(self.tabs.count()):
+                w = self.tabs.widget(i)
+                if w.url().toString().startswith("data:"):
+                    self.load_hub(w)
 
 
 def main():
-    port = 18765
-    url = f"http://127.0.0.1:{port}"
-    try:
-        httpd = ReusableTCPServer(("127.0.0.1", port), Handler)
-    except OSError:
-        launch_window(url)
-        return
-    threading.Timer(0.25, launch_window, args=(url,)).start()
-    try:
-        httpd.serve_forever()
-    finally:
-        httpd.server_close()
+    app = QApplication(sys.argv)
+    app.setStyleSheet(APP_QSS)
+    win = AceplorerWindow()
+    win.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":
