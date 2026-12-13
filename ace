@@ -165,7 +165,7 @@ def resolve_model_tiers():
             "50B": CFG.get("ACE_MODEL_50B", "openai/gpt-oss-20b"),
             "120B": CFG.get("ACE_MODEL_120B", CFG.get("ACE_CLOUD_MODEL", "openai/gpt-oss-120b")),
             "200B": CFG.get("ACE_MODEL_200B", "minimaxai/minimax-m2.7"),
-            "1T": CFG.get("ACE_MODEL_1T", "moonshotai/kimi-k2-instruct-0905"),
+            "1T": CFG.get("ACE_MODEL_1T", "<WORKING_MODEL_ID>"),
         }
     else:
         tiers = {

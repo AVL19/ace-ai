@@ -393,7 +393,7 @@ class SettingsDialog(QDialog):
         self.op_edit = QLineEdit(prefs.get("operator", "Aryansh"))
         self.model_box = QComboBox()
         self.model_box.addItem("120B (High-Speed Agentic)", "openai/gpt-oss-120b")
-        self.model_box.addItem("1T (Deep Reasoning)", "moonshotai/kimi-k2-instruct-0905")
+        self.model_box.addItem("1T (Deep Reasoning)", "<WORKING_MODEL_ID>")
         idx = self.model_box.findData(prefs.get("model", "openai/gpt-oss-120b"))
         if idx >= 0:
             self.model_box.setCurrentIndex(idx)
