@@ -1,4 +1,4 @@
 {
   "version": "60.1",
-  "notes": "Added automatic GitHub self-updater (/update) and email update alerts."
+  "notes": "Added automatic GitHub self-updater (/update)."
 }
