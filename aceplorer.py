@@ -8,6 +8,7 @@ import urllib.request
 from pathlib import Path
 
 if sys.platform.startswith("linux"):
+    if sys.platform.startswith("linux"):
     os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --disable-gpu-compositing --no-sandbox")
 
