@@ -1,11 +1,11 @@
-# ACE AI + ACEPLORER 60.0
+# ACE AI + ACEPLORER 60.0 (Full Edition)
 
-### One-Click Install (Recommended)
-1. Open **[Releases](https://github.com/AVL19/ace-ai/releases)** and download **`ACE-Setup.bat`** (Windows) or **`ACE-Setup.command`** (macOS).
-2. Click **Open file** in your browser's download bar (or double-click it in `Downloads`).
-3. It automatically installs Python 3.13 + PyQt6, places an **ACE AI** icon on your Desktop, and asks **"Do you want to open ACE AI now? [Y/n]"**.
+Full edition including both the ACE AI terminal CLI and the **ACEPLORER 60.0** built-in browser (~600 MB with Python + Chromium).
 
-### ZIP Install (Windows, macOS, Linux)
+> Want a fast, lightweight CLI-only install (< 0.1 MB, no browser)? Use **[AVL19/ace-lite](https://github.com/AVL19/ace-lite)**.
+
+### Install
 1. Click **Code -> Download ZIP** and extract the folder.
-2. Double-click **`install.bat`** (Windows) or run **`chmod +x install.sh && ./install.sh`** (macOS / Linux).
-3. Answer **Y** when prompted to launch **ACE AI**, or double-click **ACE AI** on your Desktop anytime.
+2. **Windows:** Double-click **`install.bat`**.
+3. **macOS / Linux:** Open Terminal in the extracted folder and run **`chmod +x install.sh && ./install.sh`**.
+4. Answer **Y** when asked to open ACE AI, or launch **ACE AI** from your Desktop anytime.
