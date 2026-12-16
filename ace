@@ -1726,6 +1726,164 @@ def save_ace_api_key(new_key: str) -> None:
             out_lines.append(f"ACE_API_KEY={new_key}")
         cfg.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
 
+def enable_vt100() -> None:
+    import os
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)
+        mode = ctypes.c_ulong()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+    except Exception:
+        pass
+
+def render_rich_text(text: str) -> str:
+    import os, re, sys
+    if not isinstance(text, str) or os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return text
+    BOLD, CYAN, YELLOW, DIM, RESET = "\033[1m", "\033[36m", "\033[96m", "\033[90m", "\033[0m"
+    out_lines = []
+    in_code = False
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("```"):
+            lang = stripped[3:].strip() or "code"
+            if not in_code:
+                in_code = True
+                out_lines.append(f"{DIM}─── {lang} ───{RESET}")
+            else:
+                in_code = False
+                out_lines.append(f"{DIM}────────────{RESET}")
+            continue
+        if in_code:
+            out_lines.append(f"{CYAN}{raw_line}{RESET}")
+            continue
+        line = re.sub(r"`([^`]+)`", rf"{YELLOW}\1{RESET}", raw_line)
+        line = re.sub(r"\*\*([^*]+)\*\*", rf"{BOLD}\1{RESET}", line)
+        line = re.sub(r"^(\s*)[*-]\s+", rf"\1{CYAN}•{RESET} ", line)
+        out_lines.append(line)
+    return "\n".join(out_lines)
+
+def print_startup_cheatsheet(repo_kind: str = "full", detailed: bool = False) -> None:
+    edition = "ACE Lite (CLI-Only)" if repo_kind == "lite" else "ACE AI + ACEPLORER 60.0"
+    browser_tip = "/upgrade-full (add browser)" if repo_kind == "lite" else "/browser (open ACEPLORER)"
+    print(f"\n[{edition}] Quick Commands:")
+    print(f"  /key        Set API key (https://sites.google.com/view/ace-ai-/)")
+    print(f"  /1t | /120b Switch model   |  {browser_tip}")
+    print("  /clear      Reset chat     |  /save    Export chat to Desktop")
+    print("  /status     Relay quota    |  /doctor  Diagnostics  |  /update  Update\n")
+    if detailed:
+        print("Tip: Run `ace \"your question\"` directly from your terminal for a one-shot answer.\n")
+
+def run_ace_doctor(current_key: str, relay_url: str, repo_kind: str) -> None:
+    import importlib.util, json, platform, sys, time, urllib.error, urllib.request
+    from pathlib import Path
+    print("\n--- ACE Diagnostics (/doctor) ---")
+    py_ok = sys.version_info >= (3, 10)
+    print(f"1. Python:   {platform.python_version()} ({'OK' if py_ok else 'UPGRADE TO 3.10+'}) -> {sys.executable}")
+    if current_key:
+        masked = f"{current_key[:8]}...{current_key[-4:]}" if len(current_key) > 12 else "***"
+        print(f"2. API Key:  Configured ({masked})")
+    else:
+        print(f"2. API Key:  MISSING -> Type /key (get key at https://sites.google.com/view/ace-ai-/)")
+    base_url = relay_url.split("/v1/")[0] if "/v1/" in relay_url else relay_url
+    t0 = time.perf_counter()
+    try:
+        req = urllib.request.Request(base_url, method="GET", headers={"User-Agent": "ACE-Doctor/1.0"})
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            ms = int((time.perf_counter() - t0) * 1000)
+            print(f"3. Relay:    Reachable (HTTP {resp.status}, {ms} ms) -> {base_url}")
+    except urllib.error.HTTPError as e:
+        ms = int((time.perf_counter() - t0) * 1000)
+        print(f"3. Relay:    Reachable (HTTP {e.code}, {ms} ms) -> {base_url}")
+    except Exception as e:
+        print(f"3. Relay:    UNREACHABLE ({e}) -> {base_url}")
+    has_web = importlib.util.find_spec("PyQt6.QtWebEngineWidgets") is not None
+    print(f"4. Browser:  {'Installed (ACEPLORER ready)' if has_web else 'Not installed (type /upgrade-full to add)'}")
+    ver_file = Path(__file__).resolve().parent / "version.json"
+    local_ver = "unknown"
+    if ver_file.exists():
+        try:
+            local_ver = json.loads(ver_file.read_text(encoding="utf-8")).get("version", "unknown")
+        except Exception:
+            pass
+    repo_slug = "AVL19/ace-lite-" if repo_kind == "lite" else "AVL19/ace-ai"
+    print(f"5. Edition:  {repo_kind.upper()} (v{local_ver}, repo {repo_slug})\n")
+
+def run_ace_status(current_key: str, relay_url: str) -> None:
+    import json, urllib.error, urllib.request
+    if not current_key:
+        print(f"No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key first.")
+        return
+    status_url = relay_url.split("/v1/")[0].rstrip("/") + "/v1/status"
+    req = urllib.request.Request(
+        status_url,
+        method="GET",
+        headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-CLI/60.3"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=6) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            rem = data.get("remaining", "unlimited")
+            lim = data.get("limit", "unlimited")
+            model = data.get("default_model", "auto")
+            print(f"✓ Relay Status: {data.get('status', 'ok')} | Remaining today: {rem}/{lim} | Backend: {model}")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            print("Relay is online, but /v1/status is not enabled on the Cloudflare Worker yet.")
+        elif e.code == 401:
+            print("Relay rejected the API key (HTTP 401). Run /key to update your key.")
+        else:
+            print(f"Relay returned HTTP {e.code} on /v1/status.")
+    except Exception as e:
+        print(f"Could not reach relay status endpoint: {e}")
+
+def save_chat_transcript(messages: list) -> None:
+    from datetime import datetime
+    from pathlib import Path
+    chat_turns = [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    if not chat_turns:
+        print("Nothing to save yet—send a message first.")
+        return
+    desktop = Path.home() / "Desktop"
+    out_dir = desktop if desktop.is_dir() else Path.home()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_file = out_dir / f"ACE-Chat-{stamp}.md"
+    md = [f"# ACE AI Chat Transcript ({datetime.now().strftime('%Y-%m-%d %H:%M')})", ""]
+    for m in chat_turns:
+        who = "You" if m.get("role") == "user" else "ACE"
+        md.append(f"## {who}\n\n{m.get('content', '').strip()}\n")
+    out_file.write_text("\n".join(md), encoding="utf-8")
+    print(f"✓ Saved chat transcript to: {out_file}")
+
+def upgrade_lite_to_full() -> None:
+    import os, subprocess, sys, urllib.request
+    from pathlib import Path
+    print("Upgrading to ACE AI Full Edition (installing PyQt6 + PyQt6-WebEngine and ACEPLORER 60.0)...")
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "--upgrade", "pip"])
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "PyQt6", "PyQt6-WebEngine"])
+    raw_full = "[https://raw.githubusercontent.com/AVL19/ace-ai/main](https://raw.githubusercontent.com/AVL19/ace-ai/main)"
+    script_dir = Path(__file__).resolve().parent
+    cfg_dir = Path.home() / ".config" / "ace"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("ace", "aceplorer.py", "version.json"):
+        url = f"{raw_full}/{fname}"
+        data = urllib.request.urlopen(url, timeout=15).read()
+        (script_dir / fname).write_bytes(data)
+        (cfg_dir / fname).write_bytes(data)
+        if fname == "ace":
+            try:
+                os.chmod(script_dir / fname, 0o755)
+            except Exception:
+                pass
+    marker = cfg_dir / "lite_mode"
+    if marker.exists():
+        marker.unlink()
+    print("✓ Upgrade complete! Restart `ace` and run /browser to launch ACEPLORER 60.0.")
+
 def main():
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED
@@ -1822,10 +1980,15 @@ def main():
     prompt_glyph = ">" if IS_WINDOWS else "❯"
 
     try:
+        enable_vt100()
+        _oneshot_args = [a for a in sys.argv[1:] if not a.startswith("-")]
+        _oneshot_prompt = " ".join(_oneshot_args).strip()
+        if not _oneshot_prompt:
+            print_startup_cheatsheet(repo_kind="full", detailed=False)
         while True:
             try:
                 prompt_tag = f"{YELLOW}[AUTO]{RESET} " if AUTO_APPROVE else ""
-                user_text = input(f"{prompt_tag}{BOLD}{prompt_glyph} {RESET}").strip()
+                user_text = (_oneshot_prompt if _oneshot_prompt else input(f"{prompt_tag}{BOLD}{prompt_glyph} {RESET}")).strip()
             except (EOFError, KeyboardInterrupt):
                 print("\nExiting ACE AI.")
                 break
@@ -1891,6 +2054,29 @@ def main():
                 continue
             if not cmd.startswith("/") and not api_key:
                 print("No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key to paste it.")
+                if _oneshot_prompt:
+                    break
+                continue
+            if cmd == "/help":
+                print_startup_cheatsheet(repo_kind="full", detailed=True)
+                continue
+            if cmd == "/doctor":
+                run_ace_doctor(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions", "full")
+                continue
+            if cmd == "/status":
+                run_ace_status(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions")
+                continue
+            if cmd == "/clear":
+                if "messages" in locals() and isinstance(messages, list):
+                    messages[:] = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+                print("✓ Chat history cleared.")
+                continue
+            if cmd == "/save":
+                _msgs = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                save_chat_transcript(_msgs)
+                continue
+            if cmd in ("/upgrade-full", "/install-browser"):
+                upgrade_lite_to_full()
                 continue
             if cmd in ("/browser", "/web"):
                 ensure_aceplorer()
@@ -2071,6 +2257,8 @@ def main():
             except Exception as e:
                 print(f"\n{RED}Error: {e}{RESET}\n")
                 history.pop()
+            if _oneshot_prompt:
+                break
     finally:
         shutdown_all_mcp()
 

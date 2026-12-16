@@ -1,4 +1,4 @@
 {
-  "version": "60.2",
-  "notes": "Added /key command and non-blocking startup."
+  "version": "60.3",
+  "notes": "Added /help, /doctor, /status, /clear, /save, /upgrade-full, one-shot CLI mode, rich formatting, and uninstallers."
 }
