@@ -1701,6 +1701,31 @@ def ensure_aceplorer():
     except Exception as exc:
         print(f"Could not auto-download aceplorer.py: {exc}")
 
+def save_ace_api_key(new_key: str) -> None:
+    import os
+    from pathlib import Path
+    os.environ["ACE_API_KEY"] = new_key
+    cfg_paths = [Path.home() / ".config" / "ace" / "config.env"]
+    local_cfg = Path(__file__).resolve().parent / "config.env"
+    if local_cfg.exists():
+        cfg_paths.append(local_cfg)
+    for cfg in cfg_paths:
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        existing = cfg.read_text(encoding='utf-8').splitlines() if cfg.exists() else []
+        out_lines = []
+        wrote_ace = False
+        for line in existing:
+            if line.startswith("ACE_API_KEY="):
+                out_lines.append(f"ACE_API_KEY={new_key}")
+                wrote_ace = True
+            elif line.startswith("API_KEY="):
+                out_lines.append(f"API_KEY={new_key}")
+            else:
+                out_lines.append(line)
+        if not wrote_ace:
+            out_lines.append(f"ACE_API_KEY={new_key}")
+        cfg.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+
 def main():
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED
@@ -1845,6 +1870,27 @@ def main():
                 continue
             if cmd in ("/update", "/web"):
                 run_self_update()
+                continue
+            if cmd == "/key" or cmd.startswith("/key "):
+                _entered = cmd[4:].strip() if cmd.startswith("/key ") else ""
+                if not _entered:
+                    print("Get your key at: https://sites.google.com/view/ace-ai-/")
+                    try:
+                        _entered = input("Paste your ACE API key (Right-click or Ctrl+V, then Enter): ")
+                    except (EOFError, KeyboardInterrupt):
+                        print("\nCancelled.")
+                        continue
+                _cleaned = _entered.strip().strip('"').strip("'").replace(" ", "").replace("\r", "").replace("\n", "")
+                if not _cleaned:
+                    print("No key entered. Type /key to try again.")
+                    continue
+                save_ace_api_key(_cleaned)
+                api_key = _cleaned
+                _preview = f"{_cleaned[:8]}...{_cleaned[-4:]}" if len(_cleaned) > 12 else "***"
+                print(f"✓ API key saved ({_preview}). You can chat now!")
+                continue
+            if not cmd.startswith("/") and not api_key:
+                print("No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key to paste it.")
                 continue
             if cmd in ("/browser", "/web"):
                 ensure_aceplorer()
