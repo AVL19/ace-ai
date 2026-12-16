@@ -1937,6 +1937,28 @@ def run_self_update_v603(repo_kind: str = "full") -> None:
     else:
         print("Close and reopen ACE to load the new version.")
 
+def print_all_commands(repo_kind: str = "full") -> None:
+    edition = "ACE Lite (CLI-Only)" if repo_kind == "lite" else "ACE AI + ACEPLORER 60.0"
+    browser_line = (
+        "  /upgrade-full  Upgrade in-place to ACEPLORER 60.0 browser edition"
+        if repo_kind == "lite"
+        else "  /browser       Open the ACEPLORER 60.0 dark-mode browser"
+    )
+    print(f"\n[{edition}] Available Commands:")
+    print(f"  /key           Set or update your ACE API key (https://sites.google.com/view/ace-ai-/)")
+    print("  /1t            Switch to 1T model")
+    print("  /120b          Switch to 120B model")
+    print(browser_line)
+    print("  /clear         Clear current chat history")
+    print("  /save          Save chat transcript to Desktop as Markdown")
+    print("  /status        Check relay server status and daily quota")
+    print("  /doctor        Run system, API key, and relay diagnostics")
+    print("  /update        Update ACE to the latest version")
+    print("  /cancel        Stop a running task")
+    print("  /command       Show this command list")
+    print("  /exit          Exit ACE")
+    print('  One-shot CLI:  ace "your question"\n')
+
 def main():
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED
@@ -2036,8 +2058,6 @@ def main():
         enable_vt100()
         _oneshot_args = [a for a in sys.argv[1:] if not a.startswith("-")]
         _oneshot_prompt = " ".join(_oneshot_args).strip()
-        if not _oneshot_prompt:
-            print_startup_cheatsheet(repo_kind="full", detailed=False)
         while True:
             try:
                 prompt_tag = f"{YELLOW}[AUTO]{RESET} " if AUTO_APPROVE else ""
@@ -2062,27 +2082,7 @@ def main():
                 print(f"{DIM}Nothing running right now.{RESET}\n")
                 continue
             if cmd in ("/command", "/commands", "/help"):
-                print(f"{BOLD}ACE AI Commands:{RESET}")
-                print(f"  {CYAN}/browser{RESET}            Open ACE AI web interface in your browser")
-                print(f"  {CYAN}/50 /120 /200 /1t{RESET}   Lock capability tier (or /model <tier>)")
-                print(f"  {CYAN}/models{RESET}             Show live model IDs mapped to each tier")
-                print(f"  {CYAN}/save [name|path]{RESET}   Export chat history to resume later")
-                print(f"  {CYAN}/load [name|path]{RESET}   Import saved chat history (or /sessions)")
-                print(f"  {CYAN}/watch <cmd>{RESET}        Auto-run command on file saves & fix failures")
-                print(f"  {CYAN}/mcp [name|off]{RESET}     List, enable, or stop stdio MCP servers")
-                print(f"  {CYAN}/spec <goal>{RESET}        Draft a technical spec in docs/specs/")
-                print(f"  {CYAN}/init{RESET}               Generate an ACE.md project guide")
-                print(f"  {CYAN}/review{RESET}             Review uncommitted git diff for bugs & security")
-                print(f"  {CYAN}/undo{RESET}               Revert the most recent file edit or creation")
-                print(f"  {CYAN}/tree{RESET}               Display AST symbol & file tree")
-                print(f"  {CYAN}/auto{RESET}               Toggle auto-approval for file writes & commands")
-                print(f"  {CYAN}/tokens{RESET}             Show live RAM prompt size & token savings")
-                print(f"  {CYAN}/compact{RESET}            Compress chat history in RAM to save tokens")
-                print(f"  {CYAN}/clear{RESET}              Wipe RAM conversation history")
-                print(f"  {CYAN}/version{RESET}            Show ACE AI version")
-                print(f"  {CYAN}/cancel{RESET}             Stop an active task or command mid-run")
-                print(f"  {CYAN}/exit{RESET}               Exit ACE AI")
-                print(f"  {DIM}Tips: Use @path/to/file to attach files, or pipe via `cmd | ace \"fix\"`.{RESET}\n")
+                print_all_commands(repo_kind="full")
                 continue
             if cmd in ("/update", "/web"):
                 run_self_update_v603("full")
@@ -2109,9 +2109,6 @@ def main():
                 print("No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key to paste it.")
                 if _oneshot_prompt:
                     break
-                continue
-            if cmd == "/help":
-                print_startup_cheatsheet(repo_kind="full", detailed=True)
                 continue
             if cmd == "/doctor":
                 run_ace_doctor(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions", "full")
