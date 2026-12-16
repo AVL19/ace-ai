@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.1"
+ACE_VERSION = "60.3"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1884,6 +1884,59 @@ def upgrade_lite_to_full() -> None:
         marker.unlink()
     print("✓ Upgrade complete! Restart `ace` and run /browser to launch ACEPLORER 60.0.")
 
+def run_self_update_v603(repo_kind: str = "full") -> None:
+    import json, os, sys, time, urllib.request
+    from pathlib import Path
+    repo_slug = "AVL19/ace-lite-" if repo_kind == "lite" else "AVL19/ace-ai"
+    base_url = f"https://raw.githubusercontent.com/{repo_slug}/main"
+    bust = int(time.time())
+    script_path = Path(__file__).resolve()
+    script_dir = script_path.parent
+    cfg_dir = Path.home() / ".config" / "ace"
+    script_dir.mkdir(parents=True, exist_ok=True)
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+
+    print(f"Checking {repo_slug} for updates...")
+    try:
+        ver_req = urllib.request.Request(f"{base_url}/version.json?t={bust}", headers={"User-Agent": "ACE-Updater/60.3"})
+        ver_raw = urllib.request.urlopen(ver_req, timeout=10).read()
+        remote_ver = json.loads(ver_raw.decode("utf-8", errors="ignore")).get("version", "60.3")
+    except Exception as e:
+        print(f"Update check failed: {e}")
+        return
+
+    targets = ["ace", "version.json"]
+    if repo_kind != "lite" and not (cfg_dir / "lite_mode").exists():
+        targets.append("aceplorer.py")
+
+    try:
+        for fname in targets:
+            req = urllib.request.Request(f"{base_url}/{fname}?t={bust}", headers={"User-Agent": "ACE-Updater/60.3"})
+            data = urllib.request.urlopen(req, timeout=15).read()
+            if fname == "ace":
+                script_path.write_bytes(data)
+                (cfg_dir / "ace").write_bytes(data)
+                if os.name != "nt":
+                    os.chmod(script_path, 0o755)
+                    os.chmod(cfg_dir / "ace", 0o755)
+            else:
+                (script_dir / fname).write_bytes(data)
+                (cfg_dir / fname).write_bytes(data)
+    except Exception as e:
+        print(f"Failed to download update files: {e}")
+        return
+
+    for k in ("VERSION", "APP_VERSION", "CURRENT_VERSION", "ACE_VERSION"):
+        if k in globals():
+            globals()[k] = remote_ver
+
+    print(f"✓ Updated ACE to v{remote_ver}.")
+    if os.name != "nt":
+        print("Restarting ACE...")
+        os.execv(sys.executable, [sys.executable, str(script_path)] + sys.argv[1:])
+    else:
+        print("Close and reopen ACE to load the new version.")
+
 def main():
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED
@@ -2032,7 +2085,7 @@ def main():
                 print(f"  {DIM}Tips: Use @path/to/file to attach files, or pipe via `cmd | ace \"fix\"`.{RESET}\n")
                 continue
             if cmd in ("/update", "/web"):
-                run_self_update()
+                run_self_update_v603("full")
                 continue
             if cmd == "/key" or cmd.startswith("/key "):
                 _entered = cmd[4:].strip() if cmd.startswith("/key ") else ""
