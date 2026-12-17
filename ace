@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.3"
+ACE_VERSION = "60.4"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1981,7 +1981,176 @@ def load_ace_api_key() -> str:
                         return val
     return ""
 
+# === ACE 20B Sticky Cooldown Router (v60.4) ===
+_ACE_120B_MODEL = "openai/gpt-oss-120b"
+_ACE_1T_MODEL = "minimaxai/minimax-m2.7"
+_ACE_20B_BACKUP = "openai/gpt-oss-20b"
+_ACE_COOLDOWN_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "cooldown.json"
+_ACE_TIER_COOLDOWN = {}
+_ACE_LAST_MODEL = None
+
+def _ace_load_cooldowns():
+    import json, time
+    global _ACE_TIER_COOLDOWN
+    try:
+        if _ACE_COOLDOWN_FILE.exists():
+            raw = json.loads(_ACE_COOLDOWN_FILE.read_text(encoding="utf-8"))
+            now = time.time()
+            _ACE_TIER_COOLDOWN = {k: float(v) for k, v in raw.items() if float(v) > now}
+    except Exception:
+        pass
+
+def _ace_save_cooldowns():
+    import json, time
+    try:
+        now = time.time()
+        active = {k: v for k, v in _ACE_TIER_COOLDOWN.items() if v > now}
+        _ACE_COOLDOWN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _ACE_COOLDOWN_FILE.write_text(json.dumps(active), encoding="utf-8")
+    except Exception:
+        pass
+
+def _ace_short_label(model_id):
+    if model_id == _ACE_20B_BACKUP:
+        return "20B"
+    if _ACE_1T_MODEL and model_id == _ACE_1T_MODEL:
+        return "1T"
+    if model_id == _ACE_120B_MODEL or "120b" in str(model_id).lower():
+        return "120B"
+    return str(model_id)
+
+def _ace_parse_retry_after(err, body_text):
+    import re
+    try:
+        hdr = err.headers.get("Retry-After") if err.headers else None
+        if hdr:
+            return max(15.0, min(float(hdr.strip()) + 1.0, 180.0))
+    except Exception:
+        pass
+    m_ms = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*ms", body_text, re.I)
+    if m_ms:
+        return max(15.0, min(float(m_ms.group(1)) / 1000.0 + 1.0, 180.0))
+    m_s = re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*s", body_text, re.I)
+    if m_s:
+        return max(15.0, min(float(m_s.group(1)) + 1.0, 180.0))
+    return 60.0
+
+def _ace_install_20b_router():
+    import io, json, time, urllib.error, urllib.request
+    if getattr(urllib.request.urlopen, "_ace_router", False):
+        return
+    _orig_urlopen = urllib.request.urlopen
+    _ace_load_cooldowns()
+
+    def _ace_routed_urlopen(url, *args, **kwargs):
+        global _ACE_LAST_MODEL
+        if not isinstance(url, urllib.request.Request):
+            return _orig_urlopen(url, *args, **kwargs)
+        full_url = url.full_url or ""
+        if "/v1/chat/completions" not in full_url or not url.data:
+            return _orig_urlopen(url, *args, **kwargs)
+        try:
+            payload = json.loads(url.data.decode("utf-8"))
+        except Exception:
+            return _orig_urlopen(url, *args, **kwargs)
+        if not isinstance(payload, dict) or not payload.get("model"):
+            return _orig_urlopen(url, *args, **kwargs)
+
+        req_model = str(payload["model"])
+        ordered = [req_model]
+        for cand in (_ACE_120B_MODEL, _ACE_1T_MODEL, _ACE_20B_BACKUP):
+            if cand and cand not in ordered:
+                ordered.append(cand)
+
+        _ace_load_cooldowns()
+        now = time.time()
+        candidates = [m for m in ordered if _ACE_TIER_COOLDOWN.get(m, 0.0) <= now]
+        if not candidates:
+            candidates = [_ACE_20B_BACKUP]
+
+        base_headers = {
+            k: v for k, v in dict(url.header_items()).items()
+            if k.lower() != "content-length"
+        }
+        method = url.get_method()
+        last_429 = None
+        announced_switch = False
+
+        for model in candidates:
+            if model == req_model:
+                target_req = url
+            else:
+                new_payload = dict(payload)
+                new_payload["model"] = model
+                target_req = urllib.request.Request(
+                    full_url,
+                    data=json.dumps(new_payload).encode("utf-8"),
+                    headers=base_headers,
+                    method=method,
+                )
+            try:
+                resp = _orig_urlopen(target_req, *args, **kwargs)
+                if not announced_switch and model != _ACE_LAST_MODEL:
+                    if model == _ACE_20B_BACKUP and req_model != _ACE_20B_BACKUP:
+                        active_waits = [
+                            _ACE_TIER_COOLDOWN.get(m, 0.0) - time.time()
+                            for m in (_ACE_120B_MODEL, _ACE_1T_MODEL)
+                            if m and _ACE_TIER_COOLDOWN.get(m, 0.0) > time.time()
+                        ]
+                        wait_left = int(max(0, min(active_waits))) if active_waits else 60
+                        print(f"\n⚡ 120B/1T cooling down — using 20B backup (~{wait_left}s until retry)...")
+                    elif _ACE_LAST_MODEL == _ACE_20B_BACKUP and model != _ACE_20B_BACKUP:
+                        print(f"\n✓ {_ace_short_label(model)} available again — switched back from 20B.")
+                _ACE_LAST_MODEL = model
+                return resp
+            except urllib.error.HTTPError as err:
+                raw_err = err.read() if err.fp is not None else b""
+                err_text = raw_err.decode("utf-8", errors="ignore")
+                if err.code == 429:
+                    wait_s = _ace_parse_retry_after(err, err_text)
+                    _ACE_TIER_COOLDOWN[model] = time.time() + wait_s
+                    _ace_save_cooldowns()
+                    last_429 = urllib.error.HTTPError(
+                        err.url, err.code, err.msg, err.hdrs, io.BytesIO(raw_err)
+                    )
+                    if model != _ACE_20B_BACKUP:
+                        remaining = [
+                            m for m in candidates
+                            if m != model and _ACE_TIER_COOLDOWN.get(m, 0.0) <= time.time()
+                        ]
+                        nxt = remaining[0] if remaining else None
+                        if nxt == _ACE_20B_BACKUP:
+                            print(f"\n⚡ {_ace_short_label(model)} busy (TPM) — using 20B backup for ~{int(wait_s)}s...")
+                            announced_switch = True
+                        elif nxt:
+                            print(f"\n⚡ {_ace_short_label(model)} busy (TPM) — trying {_ace_short_label(nxt)}...")
+                            announced_switch = True
+                    continue
+                if model == _ACE_20B_BACKUP and err.code in (400, 404):
+                    print(
+                        f"\nNote: ace-relay rejected '{_ACE_20B_BACKUP}' (HTTP {err.code}). "
+                        f"Add '{_ACE_20B_BACKUP}' to your Cloudflare Worker allowlist."
+                    )
+                    _ACE_TIER_COOLDOWN[_ACE_20B_BACKUP] = time.time() + 120.0
+                    _ace_save_cooldowns()
+                    if last_429 is not None:
+                        raise last_429
+                raise urllib.error.HTTPError(
+                    err.url, err.code, err.msg, err.hdrs, io.BytesIO(raw_err)
+                )
+
+        if last_429 is not None:
+            raise last_429
+        return _orig_urlopen(url, *args, **kwargs)
+
+    _ace_routed_urlopen._ace_router = True
+    urllib.request.urlopen = _ace_routed_urlopen
+    if "urlopen" in globals() and not getattr(globals()["urlopen"], "_ace_router", False):
+        globals()["urlopen"] = _ace_routed_urlopen
+# === END ACE 20B Router ===
+
 def main():
+    _ace_install_20b_router()
     api_key = globals().get("api_key") or load_ace_api_key()
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED

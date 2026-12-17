@@ -1,4 +1,4 @@
 {
-  "version": "60.3",
-  "notes": "Added /help, /doctor, /status, /clear, /save, /upgrade-full, one-shot CLI mode, rich formatting, and uninstallers."
+  "version": "60.4",
+  "notes": "Added automatic openai/gpt-oss-20b backup with sticky TPM cooldown and run_shell res check."
 }
