@@ -1959,7 +1959,30 @@ def print_all_commands(repo_kind: str = "full") -> None:
     print("  /exit          Exit ACE")
     print('  One-shot CLI:  ace "your question"\n')
 
+def load_ace_api_key() -> str:
+    import os
+    from pathlib import Path
+    for env_name in ("ACE_API_KEY", "API_KEY", "ACE_KEY"):
+        val = os.environ.get(env_name, "").strip()
+        if val:
+            return val
+    for cfg in (
+        Path.home() / ".config" / "ace" / "config.env",
+        Path(__file__).resolve().parent / "config.env",
+    ):
+        if cfg.exists():
+            for raw in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if line.startswith("export "):
+                    line = line[7:].strip()
+                if line.startswith(("ACE_API_KEY=", "API_KEY=", "ACE_KEY=")):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if val:
+                        return val
+    return ""
+
 def main():
+    api_key = globals().get("api_key") or load_ace_api_key()
     check_for_updates(silent=True)
     global AUTO_APPROVE, ACTIVE_TIER, TIER_LOCKED
 
