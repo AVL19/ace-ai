@@ -853,7 +853,7 @@ def execute_tool(name, args):
             combined = (out_s + ("\nSTDERR:\n" + err_s if err_s else "")).strip()
             if len(combined) > 2200:
                 combined = combined[:2200] + "\n... (output truncated)"
-            return f"Exit code {res.returncode}\n{combined}" if combined else f"Exit code {res.returncode} (no output)"
+            return f"Exit code {proc.returncode}\n{combined}" if combined else f"Exit code {proc.returncode} (no output)"
 
         return f"Unknown tool: {name}"
     except Exception as e:
@@ -1519,9 +1519,9 @@ def run_watch_loop(watch_cmd, history):
                 err_out = (res.stdout + "\n" + res.stderr).strip()
                 if len(err_out) > 2500:
                     err_out = "... (earlier output truncated)\n" + err_out[-2500:]
-                print(f"{RED}✗ `{watch_cmd}` failed (exit {res.returncode}). Sending failure to ACE...{RESET}\n")
+                print(f"{RED}✗ `{watch_cmd}` failed (exit {proc.returncode}). Sending failure to ACE...{RESET}\n")
                 prompt = (
-                    f"The live watcher ran `{watch_cmd}` and it failed with exit code {res.returncode}.\n"
+                    f"The live watcher ran `{watch_cmd}` and it failed with exit code {proc.returncode}.\n"
                     f"Failure output:\n```\n{err_out}\n```\n"
                     f"Diagnose the root cause and apply a surgical fix using edit_file."
                 )
@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.5"
+ACE_VERSION = "60.6"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
