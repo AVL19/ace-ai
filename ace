@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.7"
+ACE_VERSION = "60.8"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1949,10 +1949,12 @@ def print_all_commands(repo_kind: str = None) -> None:
         if repo_kind == "lite"
         else "  /browser       Open the ACEPLORER 60.0 dark-mode browser"
     )
+    auto_state = "ON" if globals().get("_ACE_AUTO_QUICK", True) else "OFF"
     print(f"\n[{edition}] Available Commands:")
     print("  /key           Set API key (open ACE website, clipboard auto-paste, or /key box)")
+    print(f"  /auto          Toggle auto quick-answer routing (currently {auto_state})")
     print("  /1t | /120b    Switch to 1T or 120B model")
-    print("  /20b           Switch directly to fast/cheap 20B model")
+    print("  /20b           Lock to fast/cheap 20B model")
     print(browser_line)
     print("  /clear         Clear current chat history")
     print("  /resume        Restore your previous chat session")
@@ -1987,13 +1989,15 @@ def load_ace_api_key() -> str:
                         return val
     return ""
 
-# === ACE 20B Sticky Cooldown Router (v60.5) ===
+# === ACE 20B Sticky Cooldown Router (v60.8) ===
 _ACE_EDITION = "full"
 _ACE_120B_MODEL = "openai/gpt-oss-120b"
 _ACE_1T_MODEL = "minimaxai/minimax-m2.7"
 _ACE_20B_BACKUP = "openai/gpt-oss-20b"
+_ACE_QUICK_MODEL = __import__("os").environ.get("ACE_QUICK_MODEL", "").strip() or _ACE_20B_BACKUP
 _ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 _ACE_FORCE_20B = False
+_ACE_AUTO_QUICK = True
 _ACE_COOLDOWN_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "cooldown.json"
 _ACE_SESSION_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "last_session.json"
 _ACE_TIER_COOLDOWN = {}
@@ -2028,6 +2032,38 @@ def _ace_short_label(model_id):
     if model_id == _ACE_120B_MODEL or "120b" in str(model_id).lower():
         return "120B"
     return str(model_id)
+
+def _ace_is_quick_prompt(payload) -> bool:
+    import re
+    msgs = payload.get("messages")
+    if not isinstance(msgs, list) or not msgs:
+        return False
+    last = msgs[-1]
+    if not isinstance(last, dict) or last.get("role") != "user":
+        return False
+    content = last.get("content")
+    if not isinstance(content, str):
+        return False
+    text = content.strip()
+    if not text or len(text) > 160 or len(text.split()) > 25 or "\n" in text:
+        return False
+    low = text.lower()
+    if "```" in low or "--- file:" in low or "--- piped input ---" in low:
+        return False
+    complex_triggers = (
+        "file", "folder", "dir", "directory", "repo", "git", "bash", "shell",
+        "command", "terminal", "script", "code", "python", "javascript", "html",
+        "css", "bug", "debug", "fix", "patch", "refactor", "build", "create",
+        "edit", "write", "delete", "remove", "install", "run ", "execute",
+        "analyze", "analyse", "compare", "architect", "design", "explain in detail",
+        "step by step", "step-by-step", "prove", "derive", "essay", "report",
+        "summarize this", "read ", "search ", "find ", "list ", "check ",
+    )
+    if any(k in low for k in complex_triggers):
+        return False
+    if re.search(r"[/{}\[\]<>\\]|https?://", text):
+        return False
+    return True
 
 def _ace_parse_retry_after(err, body_text):
     import re
@@ -2132,10 +2168,9 @@ def build_oneshot_input(argv):
 def run_ace_selftest(current_key, relay_url, edition="full"):
     import ast, json, urllib.error, urllib.request
     from pathlib import Path
-    print(f"\n=== ACE Self-Test (v{"60.5"}, {edition.upper()}) ===")
+    print(f"\n=== ACE Self-Test (v{"60.8"}, {edition.upper()}) ===")
     ok = True
 
-    # 1. Syntax check ace (+ aceplorer.py on full)
     try:
         ast.parse(Path(__file__).read_text(encoding="utf-8"))
         print("1. Syntax (ace):       OK")
@@ -2157,7 +2192,6 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
         else:
             print("2. Syntax (aceplorer): SKIP (file not next to ace)")
 
-    # 2. Check list_files if exposed
     lf = globals().get("list_files")
     if callable(lf):
         try:
@@ -2174,7 +2208,6 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
     else:
         print("3. Tool (list_files):  SKIP (not top-level function)")
 
-    # 3. API key + /v1/status
     if not current_key:
         print("4. API Key & Relay:    MISSING (run /key first)")
         return 1
@@ -2183,7 +2216,7 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
     try:
         req = urllib.request.Request(
             f"{base}/v1/status",
-            headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.5"},
+            headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.8"},
         )
         with urllib.request.urlopen(req, timeout=8) as r:
             data = json.loads(r.read().decode("utf-8", errors="ignore"))
@@ -2194,7 +2227,6 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
         print(f"4. Relay /v1/status:   FAIL ({e})")
         ok = False
 
-    # 4. Ping each configured model directly (bypassing fallback router)
     orig_open = getattr(urllib.request.urlopen, "_ace_orig", urllib.request.urlopen)
     test_models = [(_ACE_120B_MODEL, "120B"), (_ACE_1T_MODEL, "1T"), (_ACE_20B_BACKUP, "20B")]
     for model_id, label in test_models:
@@ -2211,7 +2243,7 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
             headers={
                 "Authorization": f"Bearer {current_key}",
                 "Content-Type": "application/json",
-                "User-Agent": "ACE-SelfTest/60.5",
+                "User-Agent": "ACE-SelfTest/60.8",
             },
             method="POST",
         )
@@ -2254,8 +2286,19 @@ def _ace_install_20b_router():
             return _orig_urlopen(url, *args, **kwargs)
 
         req_model = str(payload["model"])
+        auto_quick_hit = (
+            bool(globals().get("_ACE_AUTO_QUICK", True))
+            and not bool(globals().get("_ACE_FORCE_20B", False))
+            and _ace_is_quick_prompt(payload)
+        )
+
         if globals().get("_ACE_FORCE_20B"):
             ordered = [_ACE_20B_BACKUP]
+        elif auto_quick_hit:
+            ordered = [_ACE_QUICK_MODEL]
+            for cand in (_ACE_20B_BACKUP, req_model, _ACE_120B_MODEL, _ACE_1T_MODEL):
+                if cand and cand not in ordered:
+                    ordered.append(cand)
         else:
             ordered = [req_model]
             for cand in (_ACE_120B_MODEL, _ACE_1T_MODEL, _ACE_20B_BACKUP):
@@ -2277,20 +2320,45 @@ def _ace_install_20b_router():
         announced_switch = False
 
         for model in candidates:
-            if model == req_model:
-                target_req = url
-            else:
+            use_low_effort = (
+                (auto_quick_hit or bool(globals().get("_ACE_FORCE_20B")))
+                and "gpt-oss-" in model.lower()
+                and "reasoning_effort" not in payload
+            )
+
+            def _make_req(with_low_effort: bool):
+                if model == req_model and not with_low_effort:
+                    return url
                 new_payload = dict(payload)
                 new_payload["model"] = model
-                target_req = urllib.request.Request(
+                if with_low_effort:
+                    new_payload["reasoning_effort"] = "low"
+                return urllib.request.Request(
                     full_url,
                     data=json.dumps(new_payload).encode("utf-8"),
                     headers=base_headers,
                     method=method,
                 )
+
             try:
-                resp = _orig_urlopen(target_req, *args, **kwargs)
-                if not announced_switch and model != _ACE_LAST_MODEL:
+                try:
+                    resp = _orig_urlopen(_make_req(use_low_effort), *args, **kwargs)
+                except urllib.error.HTTPError as e400:
+                    if use_low_effort and e400.code == 400:
+                        raw400 = e400.read() if e400.fp is not None else b""
+                        txt400 = raw400.decode("utf-8", errors="ignore")
+                        if "reasoning_effort" in txt400.lower():
+                            resp = _orig_urlopen(_make_req(False), *args, **kwargs)
+                        else:
+                            raise urllib.error.HTTPError(
+                                e400.url, e400.code, e400.msg, e400.hdrs, io.BytesIO(raw400)
+                            )
+                    else:
+                        raise
+
+                if auto_quick_hit and model == _ACE_QUICK_MODEL:
+                    print(f"\n⚡ Auto Quick ({_ace_short_label(model)} fast)")
+                elif not announced_switch and model != _ACE_LAST_MODEL:
                     if model == _ACE_20B_BACKUP and not globals().get("_ACE_FORCE_20B") and req_model != _ACE_20B_BACKUP:
                         active_waits = [
                             _ACE_TIER_COOLDOWN.get(m, 0.0) - time.time()

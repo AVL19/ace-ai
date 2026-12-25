@@ -1,4 +1,4 @@
 {
-  "version": "60.7",
-  "notes": "Fixed update version comparison (no downgrades) and added clickable ACE website key box."
+  "version": "60.8",
+  "notes": "Added automatic quick-answer routing (20B fast + low reasoning effort) with /auto toggle."
 }
