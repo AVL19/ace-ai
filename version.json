@@ -1,4 +1,4 @@
 {
   "version": "60.7",
-  "notes": "Added clickable ACE website link box, direct clipboard paste, and /key box popup for Windows."
+  "notes": "Fixed update version comparison (no downgrades) and added clickable ACE website key box."
 }

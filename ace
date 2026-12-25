@@ -1626,7 +1626,7 @@ def check_for_updates(silent: bool = True):
             with urllib.request.urlopen(req, timeout=4) as r:
                 remote = json.loads(r.read().decode("utf-8"))
             latest = str(remote.get("version", "")).strip()
-            if latest and latest != ACE_VERSION:
+            if latest and _ace_ver_tuple(latest) > _ace_ver_tuple(ACE_VERSION):
                 notes = remote.get("notes", "")
                 print(f"\n\033[96m▲ Update available: v{latest} (current: v{ACE_VERSION}) — {notes}\033[0m")
                 print("\033[96m  Type /update to install automatically.\033[0m\n")
@@ -1900,7 +1900,11 @@ def run_self_update_v603(repo_kind: str = "full") -> None:
     try:
         ver_req = urllib.request.Request(f"{base_url}/version.json?t={bust}", headers={"User-Agent": "ACE-Updater/60.3"})
         ver_raw = urllib.request.urlopen(ver_req, timeout=10).read()
-        remote_ver = json.loads(ver_raw.decode("utf-8", errors="ignore")).get("version", "60.3")
+        remote_ver = json.loads(ver_raw.decode("utf-8", errors="ignore")).get("version", "60.7")
+        local_ver = globals().get("VERSION") or globals().get("APP_VERSION") or globals().get("CURRENT_VERSION") or "0"
+        if _ace_ver_tuple(remote_ver) <= _ace_ver_tuple(local_ver):
+            print(f"✓ Already up to date (v{local_ver}).")
+            return
     except Exception as e:
         print(f"Update check failed: {e}")
         return
@@ -2643,6 +2647,11 @@ def run_ace_key_setup(initial_arg: str = "") -> str:
 
         return _finish(choice)
 # === END ACE Key Setup ===
+
+def _ace_ver_tuple(v: str):
+    import re
+    nums = [int(x) for x in re.findall(r"\d+", str(v or "0"))]
+    return tuple(nums) if nums else (0,)
 
 def main():
     _ace_install_20b_router()
