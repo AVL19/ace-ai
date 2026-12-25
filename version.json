@@ -1,4 +1,4 @@
 {
-  "version": "60.4",
-  "notes": "Added automatic openai/gpt-oss-20b backup with sticky TPM cooldown and run_shell res check."
+  "version": "60.5",
+  "notes": "Added /20b, /resume, -f/pipe input, --selftest, sync_repos.py, and ACEPLORER polish."
 }

@@ -1,4 +1,6 @@
 #!/usr/bin/python3
+import os as _ace_os
+_ace_os.environ.setdefault("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
 import json
 import os
 import re
@@ -675,11 +677,165 @@ class AceplorerWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
+    app.setStyle("Fusion")
     app.setStyleSheet(APP_QSS)
     win = AceplorerWindow()
     win.show()
+    _aceplorer_enhance_window(win)
     sys.exit(app.exec())
 
+
+
+# === ACEPLORER Cross-Platform Polish & Ask ACE (v60.5) ===
+def _aceplorer_read_key() -> str:
+    import os
+    from pathlib import Path
+    for k in ("ACE_API_KEY", "API_KEY", "ACE_KEY"):
+        v = os.environ.get(k, "").strip()
+        if v:
+            return v
+    for cfg in (Path.home() / ".config" / "ace" / "config.env", Path(__file__).resolve().parent / "config.env"):
+        if cfg.exists():
+            for raw in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip().removeprefix("export ").strip()
+                if line.startswith(("ACE_API_KEY=", "API_KEY=", "ACE_KEY=")):
+                    v = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if v:
+                        return v
+    return ""
+
+def _aceplorer_apply_dark_titlebar(win) -> None:
+    import os
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        hwnd = int(win.winId())
+        val = ctypes.c_int(1)
+        dwmapi = ctypes.windll.dwmapi
+        for attr in (20, 19):
+            dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), ctypes.sizeof(val))
+    except Exception:
+        pass
+
+def _aceplorer_open_ask_dialog(win) -> None:
+    import json, urllib.error, urllib.request
+    from PyQt6.QtCore import QThread, pyqtSignal
+    from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextEdit, QVBoxLayout
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    views = win.findChildren(QWebEngineView)
+    active_view = next((v for v in views if v.isVisible()), views[0] if views else None)
+    if active_view is None:
+        return
+
+    dlg = QDialog(win)
+    dlg.setWindowTitle("Ask ACE — Current Page")
+    dlg.resize(560, 460)
+    dlg.setStyleSheet(
+        "QDialog { background: #18181b; color: #e4e4e7; }"
+        "QLineEdit, QTextEdit { background: #27272a; color: #f4f4f5; border: 1px solid #3f3f46; border-radius: 6px; padding: 6px; }"
+        "QPushButton { background: #2563eb; color: #ffffff; border: none; border-radius: 6px; padding: 6px 14px; font-weight: bold; }"
+        "QPushButton:disabled { background: #3f3f46; color: #a1a1aa; }"
+    )
+    layout = QVBoxLayout(dlg)
+    info = QLabel(f"Page: {active_view.title() or active_view.url().toString()}")
+    info.setStyleSheet("color: #a1a1aa;")
+    layout.addWidget(info)
+
+    row = QHBoxLayout()
+    inp = QLineEdit()
+    inp.setText("Summarize this page in 5 concise bullet points.")
+    btn = QPushButton("Ask ACE")
+    row.addWidget(inp)
+    row.addWidget(btn)
+    layout.addLayout(row)
+
+    out = QTextEdit()
+    out.setReadOnly(True)
+    out.setPlaceholderText("Click Ask ACE to analyze the active tab...")
+    layout.addWidget(out)
+
+    class _AceWorker(QThread):
+        done = pyqtSignal(str)
+        def __init__(self, question: str, page_text: str):
+            super().__init__(dlg)
+            self.question = question
+            self.page_text = page_text
+        def run(self):
+            key = _aceplorer_read_key()
+            if not key:
+                self.done.emit("No API key found. Run `ace` and type /key first.")
+                return
+            relay = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
+            for model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+                body = json.dumps({
+                    "model": model,
+                    "messages": [
+                        {"role": "system", "content": "Answer concisely using the provided webpage text."},
+                        {"role": "user", "content": f"{self.question}\n\n--- Webpage Content ---\n{self.page_text[:12000]}"},
+                    ],
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    relay,
+                    data=body,
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ACEPLORER/60.5"},
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                        msg = data["choices"][0]["message"]["content"]
+                        self.done.emit(msg)
+                        return
+                except urllib.error.HTTPError as e:
+                    if e.code in (400, 404, 429):
+                        continue
+                    self.done.emit(f"Relay error: HTTP {e.code}")
+                    return
+                except Exception as e:
+                    self.done.emit(f"Request failed: {e}")
+                    return
+            self.done.emit("All models are currently busy. Try again in a moment.")
+
+    def _start_ask():
+        q = inp.text().strip()
+        if not q:
+            return
+        btn.setEnabled(False)
+        out.setPlainText("Reading page and asking ACE...")
+        def _on_text(txt):
+            worker = _AceWorker(q, txt or "")
+            dlg._worker = worker
+            def _finish(ans):
+                out.setPlainText(ans)
+                btn.setEnabled(True)
+            worker.done.connect(_finish)
+            worker.start()
+        active_view.page().toPlainText(_on_text)
+
+    btn.clicked.connect(_start_ask)
+    inp.returnPressed.connect(_start_ask)
+    _aceplorer_apply_dark_titlebar(dlg)
+    dlg.exec()
+
+def _aceplorer_enhance_window(win) -> None:
+    from PyQt6.QtWidgets import QMainWindow, QToolBar
+    if not isinstance(win, QMainWindow) or getattr(win, "_ace_polished", False):
+        return
+    win._ace_polished = True
+    _aceplorer_apply_dark_titlebar(win)
+    try:
+        from PyQt6.QtGui import QAction
+        bars = win.findChildren(QToolBar)
+        tb = bars[0] if bars else win.addToolBar("ACE")
+        act = QAction("Ask ACE", win)
+        act.setToolTip("Summarize or ask questions about this page")
+        act.triggered.connect(lambda: _aceplorer_open_ask_dialog(win))
+        tb.addAction(act)
+    except Exception:
+        pass
+# === END ACEPLORER Polish ===
 
 if __name__ == "__main__":
     main()

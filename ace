@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.4"
+ACE_VERSION = "60.5"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1937,7 +1937,8 @@ def run_self_update_v603(repo_kind: str = "full") -> None:
     else:
         print("Close and reopen ACE to load the new version.")
 
-def print_all_commands(repo_kind: str = "full") -> None:
+def print_all_commands(repo_kind: str = None) -> None:
+    repo_kind = repo_kind or globals().get("_ACE_EDITION", "full")
     edition = "ACE Lite (CLI-Only)" if repo_kind == "lite" else "ACE AI + ACEPLORER 60.0"
     browser_line = (
         "  /upgrade-full  Upgrade in-place to ACEPLORER 60.0 browser edition"
@@ -1946,10 +1947,11 @@ def print_all_commands(repo_kind: str = "full") -> None:
     )
     print(f"\n[{edition}] Available Commands:")
     print(f"  /key           Set or update your ACE API key (https://sites.google.com/view/ace-ai-/)")
-    print("  /1t            Switch to 1T model")
-    print("  /120b          Switch to 120B model")
+    print("  /1t | /120b    Switch to 1T or 120B model")
+    print("  /20b           Switch directly to fast/cheap 20B model")
     print(browser_line)
     print("  /clear         Clear current chat history")
+    print("  /resume        Restore your previous chat session")
     print("  /save          Save chat transcript to Desktop as Markdown")
     print("  /status        Check relay server status and daily quota")
     print("  /doctor        Run system, API key, and relay diagnostics")
@@ -1957,7 +1959,7 @@ def print_all_commands(repo_kind: str = "full") -> None:
     print("  /cancel        Stop a running task")
     print("  /command       Show this command list")
     print("  /exit          Exit ACE")
-    print('  One-shot CLI:  ace "your question"\n')
+    print('  CLI Flags:     ace "question" | ace -f file.py "review" | cat log | ace "explain" | ace --selftest\n')
 
 def load_ace_api_key() -> str:
     import os
@@ -1981,11 +1983,15 @@ def load_ace_api_key() -> str:
                         return val
     return ""
 
-# === ACE 20B Sticky Cooldown Router (v60.4) ===
+# === ACE 20B Sticky Cooldown Router (v60.5) ===
+_ACE_EDITION = "full"
 _ACE_120B_MODEL = "openai/gpt-oss-120b"
 _ACE_1T_MODEL = "minimaxai/minimax-m2.7"
 _ACE_20B_BACKUP = "openai/gpt-oss-20b"
+_ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
+_ACE_FORCE_20B = False
 _ACE_COOLDOWN_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "cooldown.json"
+_ACE_SESSION_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "last_session.json"
 _ACE_TIER_COOLDOWN = {}
 _ACE_LAST_MODEL = None
 
@@ -2035,6 +2041,193 @@ def _ace_parse_retry_after(err, body_text):
         return max(15.0, min(float(m_s.group(1)) + 1.0, 180.0))
     return 60.0
 
+def _ace_save_last_session(messages):
+    import json
+    try:
+        turns = [
+            {"role": m.get("role"), "content": m.get("content", "")}
+            for m in messages
+            if isinstance(m, dict)
+            and m.get("role") in ("user", "assistant")
+            and isinstance(m.get("content"), str)
+            and m.get("content").strip()
+        ]
+        if not turns:
+            return
+        _ACE_SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _ACE_SESSION_FILE.write_text(json.dumps(turns[-40:], indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+def _ace_load_last_session(messages):
+    import json
+    if not _ACE_SESSION_FILE.exists():
+        print("No saved session found yet.")
+        return
+    try:
+        turns = json.loads(_ACE_SESSION_FILE.read_text(encoding="utf-8"))
+        if not isinstance(turns, list) or not turns:
+            print("Saved session is empty.")
+            return
+        sys_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+        messages[:] = sys_msgs + [
+            m for m in turns if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+        ]
+        print(f"✓ Restored {len(turns)} message(s) from your last session.")
+    except Exception as e:
+        print(f"Could not restore session: {e}")
+
+def build_oneshot_input(argv):
+    import sys
+    from pathlib import Path
+    files = []
+    prompt_parts = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-f", "--file") and i + 1 < len(argv):
+            files.append(argv[i + 1])
+            i += 2
+            continue
+        if a.startswith("--file="):
+            files.append(a.split("=", 1)[1])
+            i += 1
+            continue
+        if a.startswith("-"):
+            i += 1
+            continue
+        prompt_parts.append(a)
+        i += 1
+
+    piped = ""
+    try:
+        if not sys.stdin.isatty():
+            piped = sys.stdin.read(30000).strip()
+    except Exception:
+        piped = ""
+
+    file_blocks = []
+    for fpath in files:
+        p = Path(fpath).expanduser()
+        if p.is_file():
+            content = p.read_text(encoding="utf-8", errors="replace")[:24000]
+            file_blocks.append(f"--- File: {p.name} ---\n{content}")
+        else:
+            print(f"[warn] File not found: {fpath}", file=sys.stderr)
+
+    prompt = " ".join(prompt_parts).strip()
+    if not prompt and not file_blocks and not piped:
+        return ""
+
+    sections = [prompt or "Analyze and summarize the provided input."]
+    sections.extend(file_blocks)
+    if piped:
+        sections.append(f"--- Piped Input ---\n{piped}")
+    return "\n\n".join(sections)
+
+def run_ace_selftest(current_key, relay_url, edition="full"):
+    import ast, json, urllib.error, urllib.request
+    from pathlib import Path
+    print(f"\n=== ACE Self-Test (v{"60.5"}, {edition.upper()}) ===")
+    ok = True
+
+    # 1. Syntax check ace (+ aceplorer.py on full)
+    try:
+        ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        print("1. Syntax (ace):       OK")
+    except Exception as e:
+        print(f"1. Syntax (ace):       FAIL ({e})")
+        ok = False
+
+    if edition != "lite":
+        ap = Path(__file__).resolve().parent / "aceplorer.py"
+        if not ap.exists():
+            ap = Path.home() / ".config" / "ace" / "aceplorer.py"
+        if ap.exists():
+            try:
+                ast.parse(ap.read_text(encoding="utf-8"))
+                print(f"2. Syntax (aceplorer): OK ({ap})")
+            except Exception as e:
+                print(f"2. Syntax (aceplorer): FAIL ({e})")
+                ok = False
+        else:
+            print("2. Syntax (aceplorer): SKIP (file not next to ace)")
+
+    # 2. Check list_files if exposed
+    lf = globals().get("list_files")
+    if callable(lf):
+        try:
+            out = str(lf("."))
+            lines = [ln for ln in out.splitlines() if ln.strip()]
+            if len(lines) == 1 and lines[0].strip().rstrip("/") == ".git":
+                print("3. Tool (list_files):  WARN (returned only .git/)")
+                ok = False
+            else:
+                print(f"3. Tool (list_files):  OK ({len(lines)} entries)")
+        except Exception as e:
+            print(f"3. Tool (list_files):  FAIL ({e})")
+            ok = False
+    else:
+        print("3. Tool (list_files):  SKIP (not top-level function)")
+
+    # 3. API key + /v1/status
+    if not current_key:
+        print("4. API Key & Relay:    MISSING (run /key first)")
+        return 1
+
+    base = relay_url.split("/v1/")[0].rstrip("/")
+    try:
+        req = urllib.request.Request(
+            f"{base}/v1/status",
+            headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.5"},
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            data = json.loads(r.read().decode("utf-8", errors="ignore"))
+            print(f"4. Relay /v1/status:   OK (remaining {data.get('remaining')}/{data.get('limit')})")
+    except urllib.error.HTTPError as e:
+        print(f"4. Relay /v1/status:   HTTP {e.code} (deploy /v1/status on Cloudflare if 404)")
+    except Exception as e:
+        print(f"4. Relay /v1/status:   FAIL ({e})")
+        ok = False
+
+    # 4. Ping each configured model directly (bypassing fallback router)
+    orig_open = getattr(urllib.request.urlopen, "_ace_orig", urllib.request.urlopen)
+    test_models = [(_ACE_120B_MODEL, "120B"), (_ACE_1T_MODEL, "1T"), (_ACE_20B_BACKUP, "20B")]
+    for model_id, label in test_models:
+        if not model_id:
+            continue
+        payload = json.dumps({
+            "model": model_id,
+            "messages": [{"role": "user", "content": "ok"}],
+            "max_tokens": 1,
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            relay_url,
+            data=payload,
+            headers={
+                "Authorization": f"Bearer {current_key}",
+                "Content-Type": "application/json",
+                "User-Agent": "ACE-SelfTest/60.5",
+            },
+            method="POST",
+        )
+        try:
+            with orig_open(req, timeout=12) as r:
+                print(f"5. Model {label:4s} ({model_id}): OK (HTTP {r.status})")
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                print(f"5. Model {label:4s} ({model_id}): BUSY (HTTP 429 TPM)")
+            else:
+                print(f"5. Model {label:4s} ({model_id}): FAIL (HTTP {e.code})")
+                if label == "20B":
+                    ok = False
+        except Exception as e:
+            print(f"5. Model {label:4s} ({model_id}): FAIL ({e})")
+            ok = False
+
+    print(f"=== Result: {'PASS' if ok else 'CHECK WARNINGS ABOVE'} ===\n")
+    return 0 if ok else 1
+
 def _ace_install_20b_router():
     import io, json, time, urllib.error, urllib.request
     if getattr(urllib.request.urlopen, "_ace_router", False):
@@ -2057,10 +2250,13 @@ def _ace_install_20b_router():
             return _orig_urlopen(url, *args, **kwargs)
 
         req_model = str(payload["model"])
-        ordered = [req_model]
-        for cand in (_ACE_120B_MODEL, _ACE_1T_MODEL, _ACE_20B_BACKUP):
-            if cand and cand not in ordered:
-                ordered.append(cand)
+        if globals().get("_ACE_FORCE_20B"):
+            ordered = [_ACE_20B_BACKUP]
+        else:
+            ordered = [req_model]
+            for cand in (_ACE_120B_MODEL, _ACE_1T_MODEL, _ACE_20B_BACKUP):
+                if cand and cand not in ordered:
+                    ordered.append(cand)
 
         _ace_load_cooldowns()
         now = time.time()
@@ -2091,7 +2287,7 @@ def _ace_install_20b_router():
             try:
                 resp = _orig_urlopen(target_req, *args, **kwargs)
                 if not announced_switch and model != _ACE_LAST_MODEL:
-                    if model == _ACE_20B_BACKUP and req_model != _ACE_20B_BACKUP:
+                    if model == _ACE_20B_BACKUP and not globals().get("_ACE_FORCE_20B") and req_model != _ACE_20B_BACKUP:
                         active_waits = [
                             _ACE_TIER_COOLDOWN.get(m, 0.0) - time.time()
                             for m in (_ACE_120B_MODEL, _ACE_1T_MODEL)
@@ -2144,6 +2340,7 @@ def _ace_install_20b_router():
         return _orig_urlopen(url, *args, **kwargs)
 
     _ace_routed_urlopen._ace_router = True
+    _ace_routed_urlopen._ace_orig = _orig_urlopen
     urllib.request.urlopen = _ace_routed_urlopen
     if "urlopen" in globals() and not getattr(globals()["urlopen"], "_ace_router", False):
         globals()["urlopen"] = _ace_routed_urlopen
@@ -2248,8 +2445,9 @@ def main():
 
     try:
         enable_vt100()
-        _oneshot_args = [a for a in sys.argv[1:] if not a.startswith("-")]
-        _oneshot_prompt = " ".join(_oneshot_args).strip()
+        if "--selftest" in sys.argv[1:]:
+            raise SystemExit(run_ace_selftest(api_key, _ACE_RELAY_URL, _ACE_EDITION))
+        _oneshot_prompt = build_oneshot_input(sys.argv[1:])
         while True:
             try:
                 prompt_tag = f"{YELLOW}[AUTO]{RESET} " if AUTO_APPROVE else ""
@@ -2273,11 +2471,21 @@ def main():
             if cmd in ("/cancel", "/stop"):
                 print(f"{DIM}Nothing running right now.{RESET}\n")
                 continue
+            if cmd in ("/120b", "/1t"):
+                globals()["_ACE_FORCE_20B"] = False
+            if cmd == "/20b":
+                globals()["_ACE_FORCE_20B"] = True
+                print("✓ Switched to 20B (openai/gpt-oss-20b). Type /120b or /1t to switch back.")
+                continue
+            if cmd == "/resume":
+                if "messages" in locals() and isinstance(messages, list):
+                    _ace_load_last_session(messages)
+                continue
             if cmd in ("/command", "/commands", "/help"):
-                print_all_commands(repo_kind="full")
+                print_all_commands(repo_kind=_ACE_EDITION)
                 continue
             if cmd in ("/update", "/web"):
-                run_self_update_v603("full")
+                run_self_update_v603(_ACE_EDITION)
                 continue
             if cmd == "/key" or cmd.startswith("/key "):
                 _entered = cmd[4:].strip() if cmd.startswith("/key ") else ""
@@ -2303,7 +2511,7 @@ def main():
                     break
                 continue
             if cmd == "/doctor":
-                run_ace_doctor(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions", "full")
+                run_ace_doctor(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions", _ACE_EDITION)
                 continue
             if cmd == "/status":
                 run_ace_status(api_key, "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions")
@@ -2499,6 +2707,8 @@ def main():
             except Exception as e:
                 print(f"\n{RED}Error: {e}{RESET}\n")
                 history.pop()
+            if "messages" in locals() and isinstance(messages, list):
+                _ace_save_last_session(messages)
             if _oneshot_prompt:
                 break
     finally:

@@ -19,3 +19,8 @@ Full edition including both the ACE AI terminal CLI and the **ACEPLORER 60.0** b
 * **`/update`** — Update to the latest release | **`uninstall.bat` / `uninstall.sh`** — Clean removal
 
 > Want a fast, lightweight CLI-only install (< 0.1 MB, no browser)? Use **[AVL19/ace-lite-](https://github.com/AVL19/ace-lite-)**.
+
+
+### First-Run Security Prompts
+* **Windows SmartScreen:** Click **More info → Run anyway** when opening `install.bat` or `*-Setup.bat`.
+* **macOS Gatekeeper:** **Right-click → Open** on `*-Setup.command` the first time (instead of double-clicking).
