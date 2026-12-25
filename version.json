@@ -1,4 +1,4 @@
 {
-  "version": "60.6",
-  "notes": "Fixed run_shell proc.returncode bug."
+  "version": "60.7",
+  "notes": "Added clickable ACE website link box, direct clipboard paste, and /key box popup for Windows."
 }

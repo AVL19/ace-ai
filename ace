@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.6"
+ACE_VERSION = "60.7"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1816,7 +1816,7 @@ def run_ace_doctor(current_key: str, relay_url: str, repo_kind: str) -> None:
 def run_ace_status(current_key: str, relay_url: str) -> None:
     import json, urllib.error, urllib.request
     if not current_key:
-        print(f"No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key first.")
+        print_ace_key_box()
         return
     status_url = relay_url.split("/v1/")[0].rstrip("/") + "/v1/status"
     req = urllib.request.Request(
@@ -1946,7 +1946,7 @@ def print_all_commands(repo_kind: str = None) -> None:
         else "  /browser       Open the ACEPLORER 60.0 dark-mode browser"
     )
     print(f"\n[{edition}] Available Commands:")
-    print(f"  /key           Set or update your ACE API key (https://sites.google.com/view/ace-ai-/)")
+    print("  /key           Set API key (open ACE website, clipboard auto-paste, or /key box)")
     print("  /1t | /120b    Switch to 1T or 120B model")
     print("  /20b           Switch directly to fast/cheap 20B model")
     print(browser_line)
@@ -2346,6 +2346,304 @@ def _ace_install_20b_router():
         globals()["urlopen"] = _ace_routed_urlopen
 # === END ACE 20B Router ===
 
+# === ACE Key Setup & Clickable Link (v60.7) ===
+_ACE_SITE_URL = "https://sites.google.com/view/ace-ai-/"
+
+def _ace_clean_key(raw: str) -> str:
+    if not isinstance(raw, str):
+        return ""
+    return raw.strip().strip('"').strip("'").replace(" ", "").replace("\t", "").replace("\r", "").replace("\n", "")
+
+def _ace_read_clipboard() -> str:
+    import os, subprocess
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            CF_UNICODETEXT = 13
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.OpenClipboard.argtypes = [wintypes.HWND]
+            user32.OpenClipboard.restype = wintypes.BOOL
+            user32.GetClipboardData.argtypes = [wintypes.UINT]
+            user32.GetClipboardData.restype = wintypes.HANDLE
+            user32.CloseClipboard.argtypes = []
+            user32.CloseClipboard.restype = wintypes.BOOL
+            kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalLock.restype = ctypes.c_void_p
+            kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalUnlock.restype = wintypes.BOOL
+            if user32.OpenClipboard(None):
+                try:
+                    handle = user32.GetClipboardData(CF_UNICODETEXT)
+                    if handle:
+                        ptr = kernel32.GlobalLock(handle)
+                        if ptr:
+                            try:
+                                val = ctypes.wstring_at(ptr)
+                                if val:
+                                    return val
+                            finally:
+                                kernel32.GlobalUnlock(handle)
+                finally:
+                    user32.CloseClipboard()
+        except Exception:
+            pass
+        try:
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
+                capture_output=True, text=True, timeout=4,
+            )
+            if res.returncode == 0 and res.stdout:
+                return res.stdout.strip()
+        except Exception:
+            pass
+    else:
+        for clip_cmd in (
+            ["pbpaste"],
+            ["wl-paste", "-n"],
+            ["xclip", "-selection", "clipboard", "-o"],
+            ["xsel", "--clipboard", "--output"],
+        ):
+            try:
+                res = subprocess.run(clip_cmd, capture_output=True, text=True, timeout=3)
+                if res.returncode == 0 and res.stdout:
+                    return res.stdout.strip()
+            except Exception:
+                continue
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+        root.withdraw()
+        val = root.clipboard_get()
+        root.destroy()
+        return val or ""
+    except Exception:
+        return ""
+
+def _ace_osc8_link(url: str, label: str) -> str:
+    import os, sys
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return label
+    return f"\033]8;;{url}\033\\\033[4;96m{label}\033[0m\033]8;;\033\\"
+
+def print_ace_key_box() -> None:
+    import os, sys
+    fn_vt = globals().get("enable_vt100")
+    if callable(fn_vt):
+        fn_vt()
+    use_color = not os.environ.get("NO_COLOR") and sys.stdout.isatty()
+    CYAN = "\033[96m" if use_color else ""
+    BOLD = "\033[1m" if use_color else ""
+    DIM = "\033[90m" if use_color else ""
+    RESET = "\033[0m" if use_color else ""
+    click_btn = _ace_osc8_link(_ACE_SITE_URL, "[ CLICK HERE -> Open ACE Website to Get Your Key ]")
+    click_url = _ace_osc8_link(_ACE_SITE_URL, _ACE_SITE_URL)
+    click_hint = "Cmd+Click" if sys.platform == "darwin" else "Ctrl+Click"
+    print(f"\n{CYAN}+--------------------------------------------------------------+{RESET}")
+    print(f"{CYAN}|{RESET}  {BOLD}Need an ACE API Key?{RESET}                                        {CYAN}|{RESET}")
+    print(f"{CYAN}|{RESET}  {click_btn}          {CYAN}|{RESET}")
+    print(f"{CYAN}|{RESET}  Link: {click_url}              {CYAN}|{RESET}")
+    print(f"{CYAN}|{RESET}  {DIM}({click_hint} link, or type /key and press 'o' to open it){RESET}      {CYAN}|{RESET}")
+    print(f"{CYAN}+--------------------------------------------------------------+{RESET}\n")
+
+def _ace_open_key_window() -> str:
+    import webbrowser
+    try:
+        import tkinter as tk
+    except Exception:
+        print("Popup window unavailable on this system (tkinter not installed). Use [o] or [p] in the terminal instead.")
+        return ""
+    result = {"key": ""}
+    try:
+        root = tk.Tk()
+    except Exception:
+        print("Popup window unavailable in this terminal session. Use [o] or [p] instead.")
+        return ""
+    root.title("ACE AI - Set API Key")
+    root.geometry("480x235")
+    root.resizable(False, False)
+    root.configure(bg="#18181b")
+
+    tk.Label(
+        root, text="ACE AI Access Key", bg="#18181b", fg="#f4f4f5",
+        font=("Segoe UI", 12, "bold"),
+    ).pack(pady=(14, 4))
+
+    link_frame = tk.Frame(root, bg="#27272a", highlightbackground="#3f3f46", highlightthickness=1)
+    link_frame.pack(fill="x", padx=20, pady=6)
+
+    def _open_site(_evt=None):
+        webbrowser.open(_ACE_SITE_URL)
+
+    link_lbl = tk.Label(
+        link_frame,
+        text="Don't have a key? Click here to open the ACE Website",
+        bg="#27272a", fg="#38bdf8", cursor="hand2",
+        font=("Segoe UI", 10, "underline"), pady=8,
+    )
+    link_lbl.pack(fill="x")
+    link_lbl.bind("<Button-1>", _open_site)
+
+    entry = tk.Entry(
+        root, bg="#27272a", fg="#f4f4f5", insertbackground="#f4f4f5",
+        relief="flat", font=("Consolas", 10),
+    )
+    entry.pack(fill="x", padx=20, pady=(10, 6), ipady=6)
+
+    status_lbl = tk.Label(root, text="", bg="#18181b", fg="#a1a1aa", font=("Segoe UI", 9))
+    status_lbl.pack()
+
+    def _paste_clip():
+        clip = _ace_clean_key(_ace_read_clipboard())
+        if clip:
+            entry.delete(0, tk.END)
+            entry.insert(0, clip)
+            status_lbl.config(text="Pasted from clipboard.", fg="#4ade80")
+        else:
+            status_lbl.config(text="Clipboard is empty. Copy your key from the ACE website first.", fg="#f87171")
+
+    def _save(_evt=None):
+        cleaned = _ace_clean_key(entry.get())
+        if not cleaned:
+            status_lbl.config(text="Please paste your ACE API key first.", fg="#f87171")
+            return
+        result["key"] = cleaned
+        root.destroy()
+
+    btn_row = tk.Frame(root, bg="#18181b")
+    btn_row.pack(pady=10)
+    tk.Button(
+        btn_row, text="Open Website", command=_open_site,
+        bg="#3f3f46", fg="#ffffff", relief="flat", padx=10, pady=5, cursor="hand2",
+    ).pack(side="left", padx=5)
+    tk.Button(
+        btn_row, text="Paste from Clipboard", command=_paste_clip,
+        bg="#3f3f46", fg="#ffffff", relief="flat", padx=10, pady=5, cursor="hand2",
+    ).pack(side="left", padx=5)
+    tk.Button(
+        btn_row, text="Save Key", command=_save,
+        bg="#2563eb", fg="#ffffff", relief="flat", padx=14, pady=5, cursor="hand2",
+    ).pack(side="left", padx=5)
+
+    # Pre-fill automatically if an ACE key is already in the clipboard
+    pre_clip = _ace_clean_key(_ace_read_clipboard())
+    if pre_clip.startswith("ace_") and len(pre_clip) >= 12:
+        entry.insert(0, pre_clip)
+        status_lbl.config(text="Detected ACE key in clipboard. Click Save Key.", fg="#4ade80")
+
+    entry.focus_set()
+    root.bind("<Return>", _save)
+    root.lift()
+    root.attributes("-topmost", True)
+    root.after(200, lambda: root.attributes("-topmost", False))
+    root.mainloop()
+    return result["key"]
+
+def run_ace_key_setup(initial_arg: str = "") -> str:
+    import webbrowser
+    arg = (initial_arg or "").strip()
+
+    def _finish(raw_key: str) -> str:
+        cleaned = _ace_clean_key(raw_key)
+        if not cleaned:
+            print("No key saved. Type /key to try again.")
+            return ""
+        save_ace_api_key(cleaned)
+        preview = f"{cleaned[:8]}...{cleaned[-4:]}" if len(cleaned) > 12 else "***"
+        print(f"API key saved ({preview}). You can chat now!")
+        return cleaned
+
+    if arg.lower() in ("gui", "box", "win", "window"):
+        return _finish(_ace_open_key_window())
+
+    if arg.lower() in ("open", "web", "site", "link"):
+        print(f"Opening {_ACE_SITE_URL} in your browser...")
+        webbrowser.open(_ACE_SITE_URL)
+        try:
+            entered = input("Copy your key on the website, then press [Enter] to auto-paste (or paste key): ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled.")
+            return ""
+        if not entered or entered.lower() in ("p", "paste"):
+            entered = _ace_read_clipboard()
+        return _finish(entered)
+
+    if arg and arg.lower() not in ("p", "paste"):
+        return _finish(arg)
+
+    print_ace_key_box()
+
+    if arg.lower() in ("p", "paste"):
+        clip = _ace_clean_key(_ace_read_clipboard())
+        if clip:
+            return _finish(clip)
+        print("Clipboard is empty. Copy your key from the ACE website first.")
+
+    clip_now = _ace_clean_key(_ace_read_clipboard())
+    has_ace_clip = clip_now.startswith("ace_") and len(clip_now) >= 12
+    if has_ace_clip:
+        preview = f"{clip_now[:8]}...{clip_now[-4:]}"
+        print(f"Detected ACE key in clipboard ({preview})!")
+
+    while True:
+        prompt_msg = (
+            "Press [Enter] to use clipboard key, [o] open website, [w] paste window, or type key: "
+            if has_ace_clip
+            else "Type [o] open ACE website, [p] paste from clipboard, [w] paste window, or paste key: "
+        )
+        try:
+            choice = input(prompt_msg).strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled.")
+            return ""
+
+        low = choice.lower()
+        if not choice:
+            if has_ace_clip:
+                return _finish(clip_now)
+            # Re-check clipboard in case they copied while prompt was open
+            fresh = _ace_clean_key(_ace_read_clipboard())
+            if fresh.startswith("ace_") and len(fresh) >= 12:
+                return _finish(fresh)
+            print("No key entered. Press [o] to open the ACE website or [w] for the paste window (Ctrl+C to cancel).")
+            continue
+
+        if low in ("q", "quit", "cancel", "exit"):
+            print("Cancelled.")
+            return ""
+
+        if low in ("o", "open", "web", "site", "link"):
+            print(f"Opening {_ACE_SITE_URL} in your browser...")
+            webbrowser.open(_ACE_SITE_URL)
+            try:
+                after = input("Copy your key on the website, then press [Enter] to auto-paste (or paste key): ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nCancelled.")
+                return ""
+            if not after or after.lower() in ("p", "paste"):
+                after = _ace_read_clipboard()
+            if _ace_clean_key(after):
+                return _finish(after)
+            print("Clipboard looked empty. Try [p] after copying, or [w] to open the paste window.")
+            continue
+
+        if low in ("p", "paste", "v", "clip"):
+            fresh = _ace_clean_key(_ace_read_clipboard())
+            if fresh:
+                return _finish(fresh)
+            print("Clipboard is empty. Copy your key from the ACE website first, then press [p].")
+            continue
+
+        if low in ("w", "win", "gui", "box", "window"):
+            win_key = _ace_open_key_window()
+            if win_key:
+                return _finish(win_key)
+            continue
+
+        return _finish(choice)
+# === END ACE Key Setup ===
+
 def main():
     _ace_install_20b_router()
     api_key = globals().get("api_key") or load_ace_api_key()
@@ -2487,26 +2785,14 @@ def main():
             if cmd in ("/update", "/web"):
                 run_self_update_v603(_ACE_EDITION)
                 continue
-            if cmd == "/key" or cmd.startswith("/key "):
-                _entered = cmd[4:].strip() if cmd.startswith("/key ") else ""
-                if not _entered:
-                    print("Get your key at: https://sites.google.com/view/ace-ai-/")
-                    try:
-                        _entered = input("Paste your ACE API key (Right-click or Ctrl+V, then Enter): ")
-                    except (EOFError, KeyboardInterrupt):
-                        print("\nCancelled.")
-                        continue
-                _cleaned = _entered.strip().strip('"').strip("'").replace(" ", "").replace("\r", "").replace("\n", "")
-                if not _cleaned:
-                    print("No key entered. Type /key to try again.")
-                    continue
-                save_ace_api_key(_cleaned)
-                api_key = _cleaned
-                _preview = f"{_cleaned[:8]}...{_cleaned[-4:]}" if len(_cleaned) > 12 else "***"
-                print(f"✓ API key saved ({_preview}). You can chat now!")
+            if cmd in ("/key", "/getkey") or cmd.startswith("/key "):
+                _key_arg = cmd[4:].strip() if cmd.startswith("/key ") else ""
+                _new_key = run_ace_key_setup(_key_arg)
+                if _new_key:
+                    api_key = _new_key
                 continue
             if not cmd.startswith("/") and not api_key:
-                print("No API key set yet. Get your key at https://sites.google.com/view/ace-ai-/ and type /key to paste it.")
+                print_ace_key_box()
                 if _oneshot_prompt:
                     break
                 continue
