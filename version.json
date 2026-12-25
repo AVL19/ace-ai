@@ -1,4 +1,4 @@
 {
-  "version": "60.8",
-  "notes": "Added automatic quick-answer routing (20B fast + low reasoning effort) with /auto toggle."
+  "version": "60.9",
+  "notes": "Claude Code workflows (/init, /plan, /compact, /context, /btw, /memory, /diff, /skills, /chats, /copy, /effort, /stream, !cmd, @file), ACEPLORER bookmarks/history/selection Ask ACE, and GitHub Actions CI."
 }

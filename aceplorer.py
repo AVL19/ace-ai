@@ -1,6 +1,9 @@
 #!/usr/bin/python3
-import os as _ace_os
-_ace_os.environ.setdefault("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
+import os as _ace_os, sys as _ace_sys
+if _ace_sys.platform.startswith("linux"):
+    _ace_os.environ.setdefault("QT_SCALE_FACTOR_ROUNDING_POLICY", "PassThrough")
+    if _ace_os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland":
+        _ace_os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
 import json
 import os
 import re
@@ -686,7 +689,11 @@ def main():
 
 
 
-# === ACEPLORER Cross-Platform Polish & Ask ACE (v60.5) ===
+# === ACEPLORER Cross-Platform Polish & Ask ACE (v60.9) ===
+_ACEPLORER_CFG = __import__("pathlib").Path.home() / ".config" / "ace"
+_ACEPLORER_BOOKMARKS = _ACEPLORER_CFG / "bookmarks.json"
+_ACEPLORER_HISTORY = _ACEPLORER_CFG / "history.json"
+
 def _aceplorer_read_key() -> str:
     import os
     from pathlib import Path
@@ -694,7 +701,7 @@ def _aceplorer_read_key() -> str:
         v = os.environ.get(k, "").strip()
         if v:
             return v
-    for cfg in (Path.home() / ".config" / "ace" / "config.env", Path(__file__).resolve().parent / "config.env"):
+    for cfg in (_ACEPLORER_CFG / "config.env", Path(__file__).resolve().parent / "config.env"):
         if cfg.exists():
             for raw in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
                 line = raw.strip().removeprefix("export ").strip()
@@ -718,19 +725,41 @@ def _aceplorer_apply_dark_titlebar(win) -> None:
     except Exception:
         pass
 
-def _aceplorer_open_ask_dialog(win) -> None:
+def _aceplorer_load_json_list(path, default_items):
+    import json
+    if not path.exists():
+        return list(default_items)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else list(default_items)
+    except Exception:
+        return list(default_items)
+
+def _aceplorer_save_json_list(path, items):
+    import json
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(items, indent=2), encoding="utf-8")
+    except Exception:
+        pass
+
+def _aceplorer_active_view(win):
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    views = win.findChildren(QWebEngineView)
+    return next((v for v in views if v.isVisible()), views[0] if views else None)
+
+def _aceplorer_open_ask_dialog(win, selected_text: str = "", default_prompt: str = "") -> None:
     import json, urllib.error, urllib.request
     from PyQt6.QtCore import QThread, pyqtSignal
     from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextEdit, QVBoxLayout
-    from PyQt6.QtWebEngineWidgets import QWebEngineView
 
-    views = win.findChildren(QWebEngineView)
-    active_view = next((v for v in views if v.isVisible()), views[0] if views else None)
-    if active_view is None:
+    active_view = _aceplorer_active_view(win)
+    if active_view is None and not selected_text:
         return
 
     dlg = QDialog(win)
-    dlg.setWindowTitle("Ask ACE — Current Page")
+    is_sel = bool(selected_text.strip())
+    dlg.setWindowTitle("Ask ACE — Selected Text" if is_sel else "Ask ACE — Current Page")
     dlg.resize(560, 460)
     dlg.setStyleSheet(
         "QDialog { background: #18181b; color: #e4e4e7; }"
@@ -739,13 +768,21 @@ def _aceplorer_open_ask_dialog(win) -> None:
         "QPushButton:disabled { background: #3f3f46; color: #a1a1aa; }"
     )
     layout = QVBoxLayout(dlg)
-    info = QLabel(f"Page: {active_view.title() or active_view.url().toString()}")
+    header_txt = (
+        f"Selection ({len(selected_text.strip())} chars)"
+        if is_sel
+        else f"Page: {active_view.title() or active_view.url().toString()}"
+    )
+    info = QLabel(header_txt)
     info.setStyleSheet("color: #a1a1aa;")
     layout.addWidget(info)
 
     row = QHBoxLayout()
     inp = QLineEdit()
-    inp.setText("Summarize this page in 5 concise bullet points.")
+    inp.setText(
+        default_prompt
+        or ("Explain this highlighted text clearly and concisely." if is_sel else "Summarize this page in 5 concise bullet points.")
+    )
     btn = QPushButton("Ask ACE")
     row.addWidget(inp)
     row.addWidget(btn)
@@ -753,40 +790,40 @@ def _aceplorer_open_ask_dialog(win) -> None:
 
     out = QTextEdit()
     out.setReadOnly(True)
-    out.setPlaceholderText("Click Ask ACE to analyze the active tab...")
+    out.setPlaceholderText("Click Ask ACE to analyze...")
     layout.addWidget(out)
 
     class _AceWorker(QThread):
         done = pyqtSignal(str)
-        def __init__(self, question: str, page_text: str):
+        def __init__(self, question: str, ctx_text: str):
             super().__init__(dlg)
             self.question = question
-            self.page_text = page_text
+            self.ctx_text = ctx_text
         def run(self):
             key = _aceplorer_read_key()
             if not key:
                 self.done.emit("No API key found. Run `ace` and type /key first.")
                 return
             relay = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
+            label = "Selected Text" if is_sel else "Webpage Content"
             for model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
                 body = json.dumps({
                     "model": model,
                     "messages": [
-                        {"role": "system", "content": "Answer concisely using the provided webpage text."},
-                        {"role": "user", "content": f"{self.question}\n\n--- Webpage Content ---\n{self.page_text[:12000]}"},
+                        {"role": "system", "content": "Answer concisely using the provided text."},
+                        {"role": "user", "content": f"{self.question}\n\n--- {label} ---\n{self.ctx_text[:12000]}"},
                     ],
                 }).encode("utf-8")
                 req = urllib.request.Request(
                     relay,
                     data=body,
-                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ACEPLORER/60.5"},
+                    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json", "User-Agent": "ACEPLORER/60.9"},
                     method="POST",
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=30) as r:
                         data = json.loads(r.read().decode("utf-8", errors="ignore"))
-                        msg = data["choices"][0]["message"]["content"]
-                        self.done.emit(msg)
+                        self.done.emit(data["choices"][0]["message"]["content"])
                         return
                 except urllib.error.HTTPError as e:
                     if e.code in (400, 404, 429):
@@ -798,43 +835,169 @@ def _aceplorer_open_ask_dialog(win) -> None:
                     return
             self.done.emit("All models are currently busy. Try again in a moment.")
 
+    def _run_with_text(txt: str):
+        worker = _AceWorker(inp.text().strip(), txt or "")
+        dlg._worker = worker
+        def _finish(ans):
+            out.setPlainText(ans)
+            btn.setEnabled(True)
+        worker.done.connect(_finish)
+        worker.start()
+
     def _start_ask():
-        q = inp.text().strip()
-        if not q:
+        if not inp.text().strip():
             return
         btn.setEnabled(False)
-        out.setPlainText("Reading page and asking ACE...")
-        def _on_text(txt):
-            worker = _AceWorker(q, txt or "")
-            dlg._worker = worker
-            def _finish(ans):
-                out.setPlainText(ans)
-                btn.setEnabled(True)
-            worker.done.connect(_finish)
-            worker.start()
-        active_view.page().toPlainText(_on_text)
+        out.setPlainText("Asking ACE...")
+        if is_sel:
+            _run_with_text(selected_text)
+        else:
+            active_view.page().toPlainText(_run_with_text)
 
     btn.clicked.connect(_start_ask)
     inp.returnPressed.connect(_start_ask)
     _aceplorer_apply_dark_titlebar(dlg)
+    if is_sel:
+        _start_ask()
     dlg.exec()
 
+def _aceplorer_hook_views(win) -> None:
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import QMenu
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+
+    for view in win.findChildren(QWebEngineView):
+        if getattr(view, "_ace_view_hooked", False):
+            continue
+        view._ace_view_hooked = True
+
+        def _record_hist(_ok, v=view):
+            url = v.url().toString().strip()
+            title = (v.title() or url).strip()
+            if not url.startswith(("http://", "https://")):
+                return
+            hist = _aceplorer_load_json_list(_ACEPLORER_HISTORY, [])
+            hist = [h for h in hist if h.get("url") != url]
+            hist.insert(0, {"title": title[:60], "url": url})
+            _aceplorer_save_json_list(_ACEPLORER_HISTORY, hist[:40])
+
+        try:
+            view.loadFinished.connect(_record_hist)
+        except Exception:
+            pass
+
+        view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+
+        def _on_ctx(pos, v=view):
+            try:
+                menu = v.createStandardContextMenu()
+            except Exception:
+                menu = QMenu(v)
+            sel = (v.selectedText() or "").strip()
+            first_act = menu.actions()[0] if menu.actions() else None
+            if sel:
+                act_ask = menu.addAction("Ask ACE about selection")
+                act_exp = menu.addAction("Explain selection with ACE")
+                act_ask.triggered.connect(lambda: _aceplorer_open_ask_dialog(win, selected_text=sel, default_prompt="Explain or summarize this highlighted text."))
+                act_exp.triggered.connect(lambda: _aceplorer_open_ask_dialog(win, selected_text=sel, default_prompt="Explain this clearly in simple terms."))
+                if first_act:
+                    menu.insertAction(first_act, act_ask)
+                    menu.insertAction(first_act, act_exp)
+                    menu.insertSeparator(first_act)
+            else:
+                act_page = menu.addAction("Ask ACE about this page")
+                act_page.triggered.connect(lambda: _aceplorer_open_ask_dialog(win))
+                if first_act:
+                    menu.insertAction(first_act, act_page)
+                    menu.insertSeparator(first_act)
+            menu.exec(v.mapToGlobal(pos))
+
+        view.customContextMenuRequested.connect(_on_ctx)
+
 def _aceplorer_enhance_window(win) -> None:
-    from PyQt6.QtWidgets import QMainWindow, QToolBar
+    from PyQt6.QtCore import QTimer, QUrl
+    from PyQt6.QtGui import QAction
+    from PyQt6.QtWidgets import QMainWindow, QMenu, QToolBar, QToolButton
     if not isinstance(win, QMainWindow) or getattr(win, "_ace_polished", False):
         return
     win._ace_polished = True
     _aceplorer_apply_dark_titlebar(win)
+
+    default_bm = [
+        {"title": "ACE 2026 AI Website", "url": "https://sites.google.com/view/ace-ai-/"},
+        {"title": "ACE AI (GitHub)", "url": "https://github.com/AVL19/ace-ai"},
+        {"title": "ACE Lite (GitHub)", "url": "https://github.com/AVL19/ace-lite-"},
+    ]
+
     try:
-        from PyQt6.QtGui import QAction
         bars = win.findChildren(QToolBar)
         tb = bars[0] if bars else win.addToolBar("ACE")
+
+        # 1. Bookmark toggle button (★)
+        bm_toggle = QAction("★", win)
+        bm_toggle.setToolTip("Bookmark or unbookmark current page")
+        def _toggle_bm():
+            v = _aceplorer_active_view(win)
+            if not v:
+                return
+            url = v.url().toString().strip()
+            if not url.startswith(("http://", "https://")):
+                return
+            bms = _aceplorer_load_json_list(_ACEPLORER_BOOKMARKS, default_bm)
+            if any(b.get("url") == url for b in bms):
+                bms = [b for b in bms if b.get("url") != url]
+            else:
+                bms.insert(0, {"title": (v.title() or url)[:55], "url": url})
+            _aceplorer_save_json_list(_ACEPLORER_BOOKMARKS, bms[:60])
+        bm_toggle.triggered.connect(_toggle_bm)
+        tb.addAction(bm_toggle)
+
+        # 2. Bookmarks dropdown
+        bm_btn = QToolButton(win)
+        bm_btn.setText("Bookmarks")
+        bm_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        bm_menu = QMenu(bm_btn)
+        def _populate_bm():
+            bm_menu.clear()
+            for item in _aceplorer_load_json_list(_ACEPLORER_BOOKMARKS, default_bm):
+                a = bm_menu.addAction(item.get("title") or item.get("url", ""))
+                a.triggered.connect(lambda _c=False, u=item.get("url", ""): _aceplorer_active_view(win) and _aceplorer_active_view(win).setUrl(QUrl(u)))
+        bm_menu.aboutToShow.connect(_populate_bm)
+        bm_btn.setMenu(bm_menu)
+        tb.addWidget(bm_btn)
+
+        # 3. History dropdown
+        hist_btn = QToolButton(win)
+        hist_btn.setText("History")
+        hist_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        hist_menu = QMenu(hist_btn)
+        def _populate_hist():
+            hist_menu.clear()
+            items = _aceplorer_load_json_list(_ACEPLORER_HISTORY, [])
+            if not items:
+                a = hist_menu.addAction("(No history yet)")
+                a.setEnabled(False)
+                return
+            for item in items[:20]:
+                a = hist_menu.addAction(item.get("title") or item.get("url", ""))
+                a.triggered.connect(lambda _c=False, u=item.get("url", ""): _aceplorer_active_view(win) and _aceplorer_active_view(win).setUrl(QUrl(u)))
+        hist_menu.aboutToShow.connect(_populate_hist)
+        hist_btn.setMenu(hist_menu)
+        tb.addWidget(hist_btn)
+
+        # 4. Ask ACE button
         act = QAction("Ask ACE", win)
         act.setToolTip("Summarize or ask questions about this page")
         act.triggered.connect(lambda: _aceplorer_open_ask_dialog(win))
         tb.addAction(act)
     except Exception:
         pass
+
+    _aceplorer_hook_views(win)
+    timer = QTimer(win)
+    timer.timeout.connect(lambda: _aceplorer_hook_views(win))
+    timer.start(1500)
+    win._ace_hook_timer = timer
 # === END ACEPLORER Polish ===
 
 if __name__ == "__main__":

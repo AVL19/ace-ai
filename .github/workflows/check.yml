@@ -1,0 +1,38 @@
+name: Syntax & Version Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify Python syntax and version sync
+        run: |
+          python3 - << 'PY'
+          import ast, json, py_compile, re, tempfile
+          from pathlib import Path
+
+          for fname in ("ace", "aceplorer.py", "sync_repos.py"):
+              p = Path(fname)
+              if p.exists():
+                  src = p.read_text(encoding="utf-8")
+                  ast.parse(src)
+                  with tempfile.NamedTemporaryFile(suffix=".pyc") as tmp:
+                      py_compile.compile(str(p), cfile=tmp.name, doraise=True)
+                  print(f"OK syntax: {fname}")
+
+          vdata = json.loads(Path("version.json").read_text(encoding="utf-8"))
+          vjson = str(vdata["version"]).strip()
+          ace_src = Path("ace").read_text(encoding="utf-8")
+          if f'"{vjson}"' not in ace_src and f"'{vjson}'" not in ace_src:
+              raise SystemExit(f"Version mismatch: version.json has {vjson} but ace does not.")
+          print(f"OK version sync: v{vjson}")
+          PY

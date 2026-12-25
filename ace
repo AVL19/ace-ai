@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.8"
+ACE_VERSION = "60.9"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1742,9 +1742,15 @@ def enable_vt100() -> None:
 
 def render_rich_text(text: str) -> str:
     import os, re, sys
-    if not isinstance(text, str) or os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+    if not isinstance(text, str):
         return text
-    BOLD, CYAN, YELLOW, DIM, RESET = "\033[1m", "\033[36m", "\033[96m", "\033[90m", "\033[0m"
+    streamed = globals().get("_ACE_LAST_STREAMED_CONTENT", "")
+    if streamed and text.strip() == streamed:
+        globals()["_ACE_LAST_STREAMED_CONTENT"] = ""
+        return ""
+    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
+        return text
+    BOLD, CYAN, YELLOW, GREEN, DIM, RESET = "\033[1m", "\033[36m", "\033[96m", "\033[92m", "\033[90m", "\033[0m"
     out_lines = []
     in_code = False
     for raw_line in text.splitlines():
@@ -1761,9 +1767,17 @@ def render_rich_text(text: str) -> str:
         if in_code:
             out_lines.append(f"{CYAN}{raw_line}{RESET}")
             continue
+        if stripped in ("---", "***", "___"):
+            out_lines.append(f"{DIM}{'─' * 44}{RESET}")
+            continue
+        h_match = re.match(r"^(#{1,4})\s+(.+)$", stripped)
+        if h_match:
+            out_lines.append(f"{BOLD}{GREEN}{h_match.group(2)}{RESET}")
+            continue
         line = re.sub(r"`([^`]+)`", rf"{YELLOW}\1{RESET}", raw_line)
         line = re.sub(r"\*\*([^*]+)\*\*", rf"{BOLD}\1{RESET}", line)
         line = re.sub(r"^(\s*)[*-]\s+", rf"\1{CYAN}•{RESET} ", line)
+        line = re.sub(r"^(\s*)(\d+\.)\s+", rf"\1{CYAN}\2{RESET} ", line)
         out_lines.append(line)
     return "\n".join(out_lines)
 
@@ -1945,27 +1959,40 @@ def print_all_commands(repo_kind: str = None) -> None:
     repo_kind = repo_kind or globals().get("_ACE_EDITION", "full")
     edition = "ACE Lite (CLI-Only)" if repo_kind == "lite" else "ACE AI + ACEPLORER 60.0"
     browser_line = (
-        "  /upgrade-full  Upgrade in-place to ACEPLORER 60.0 browser edition"
+        "  /upgrade-full      Upgrade in-place to ACEPLORER 60.0 browser edition"
         if repo_kind == "lite"
-        else "  /browser       Open the ACEPLORER 60.0 dark-mode browser"
+        else "  /browser           Open the ACEPLORER 60.0 dark-mode browser"
     )
     auto_state = "ON" if globals().get("_ACE_AUTO_QUICK", True) else "OFF"
-    print(f"\n[{edition}] Available Commands:")
-    print("  /key           Set API key (open ACE website, clipboard auto-paste, or /key box)")
-    print(f"  /auto          Toggle auto quick-answer routing (currently {auto_state})")
-    print("  /1t | /120b    Switch to 1T or 120B model")
-    print("  /20b           Lock to fast/cheap 20B model")
+    plan_state = "ON" if globals().get("_ACE_PLAN_MODE", False) else "OFF"
+    stream_state = "ON" if globals().get("_ACE_STREAM_MODE", False) else "OFF"
+    effort_state = globals().get("_ACE_EFFORT", "auto")
+    print(f"\n[{edition}] Commands (Claude Code-Style Suite):")
+    print("  --- Setup & Models ---")
+    print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
+    print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
+    print("  /1t | /120b | /20b Switch between 1T, 120B, or fast/cheap 20B")
+    print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
+    print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
     print(browser_line)
-    print("  /clear         Clear current chat history")
-    print("  /resume        Restore your previous chat session")
-    print("  /save          Save chat transcript to Desktop as Markdown")
-    print("  /status        Check relay server status and daily quota")
-    print("  /doctor        Run system, API key, and relay diagnostics")
-    print("  /update        Update ACE to the latest version")
-    print("  /cancel        Stop a running task")
-    print("  /command       Show this command list")
-    print("  /exit          Exit ACE")
-    print('  CLI Flags:     ace "question" | ace -f file.py "review" | cat log | ace "explain" | ace --selftest\n')
+    print("  --- Project & Workflow ---")
+    print(f"  /plan              Toggle read-only Plan Mode ({plan_state})")
+    print("  /init              Generate ACE.md project rules for this directory")
+    print("  /diff | /review    Review git diff & suggest a commit message")
+    print("  /skills | /skill   List or toggle reusable markdown skills (.ace / .claude)")
+    print("  /btw <question>    Ask a fast side question without polluting chat history")
+    print("  !cmd | @file       Run `!git status` directly or attach `@path/file.py` inline")
+    print("  --- Context, Memory & Sessions ---")
+    print("  /context           Show visual context window usage bar")
+    print("  /compact [focus]   Summarize older turns to free context/TPM space")
+    print("  /remember <fact>   Save persistent preference | /forget <kw|all> | /memory")
+    print("  /chats | /load     List or open named chats | /rename <name> | /fork <name>")
+    print("  /resume [name]     Restore last or named chat | /rewind  Undo last exchange")
+    print("  /copy [N]          Copy last (or Nth-last) reply to clipboard")
+    print("  /clear | /save     Clear chat or export Markdown transcript to Desktop")
+    print("  --- Diagnostics ---")
+    print("  /status | /doctor  Check relay quota & run diagnostics | /update | /cancel | /exit")
+    print('  CLI Flags:         ace "q" | ace -f file.py "review" | cat log | ace "explain" | ace --selftest\n')
 
 def load_ace_api_key() -> str:
     import os
@@ -1989,7 +2016,7 @@ def load_ace_api_key() -> str:
                         return val
     return ""
 
-# === ACE 20B Sticky Cooldown Router (v60.8) ===
+# === ACE 20B Sticky Cooldown Router (v60.9) ===
 _ACE_EDITION = "full"
 _ACE_120B_MODEL = "openai/gpt-oss-120b"
 _ACE_1T_MODEL = "minimaxai/minimax-m2.7"
@@ -1998,8 +2025,18 @@ _ACE_QUICK_MODEL = __import__("os").environ.get("ACE_QUICK_MODEL", "").strip() o
 _ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 _ACE_FORCE_20B = False
 _ACE_AUTO_QUICK = True
-_ACE_COOLDOWN_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "cooldown.json"
-_ACE_SESSION_FILE = __import__("pathlib").Path.home() / ".config" / "ace" / "last_session.json"
+_ACE_PLAN_MODE = False
+_ACE_EFFORT = "auto"
+_ACE_STREAM_MODE = False
+_ACE_STREAM_HOOKED = True
+_ACE_LAST_STREAMED_CONTENT = ""
+_ACE_ACTIVE_SKILLS = {}
+_ACE_CURRENT_SESSION_NAME = "last_session"
+_ACE_CFG_DIR = __import__("pathlib").Path.home() / ".config" / "ace"
+_ACE_COOLDOWN_FILE = _ACE_CFG_DIR / "cooldown.json"
+_ACE_SESSION_FILE = _ACE_CFG_DIR / "last_session.json"
+_ACE_SESSIONS_DIR = _ACE_CFG_DIR / "sessions"
+_ACE_MEMORY_FILE = _ACE_CFG_DIR / "memory.md"
 _ACE_TIER_COOLDOWN = {}
 _ACE_LAST_MODEL = None
 
@@ -2033,8 +2070,461 @@ def _ace_short_label(model_id):
         return "120B"
     return str(model_id)
 
+def _ace_write_clipboard(text: str) -> bool:
+    import os, subprocess
+    if not isinstance(text, str):
+        return False
+    if os.name == "nt":
+        for cmd in (["clip"], ["powershell", "-NoProfile", "-Command", "Set-Clipboard"]):
+            try:
+                r = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=4)
+                if r.returncode == 0:
+                    return True
+            except Exception:
+                continue
+    else:
+        for cmd in (
+            ["pbcopy"],
+            ["wl-copy"],
+            ["xclip", "-selection", "clipboard"],
+            ["xsel", "--clipboard", "--input"],
+        ):
+            try:
+                r = subprocess.run(cmd, input=text, text=True, capture_output=True, timeout=4)
+                if r.returncode == 0:
+                    return True
+            except Exception:
+                continue
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+        root.withdraw()
+        root.clipboard_clear()
+        root.clipboard_append(text)
+        root.update()
+        root.destroy()
+        return True
+    except Exception:
+        return False
+
+def _ace_discover_skills() -> dict:
+    from pathlib import Path
+    skills = {}
+    roots = [
+        _ACE_CFG_DIR / "skills",
+        Path.home() / ".claude" / "skills",
+        Path.home() / ".claude" / "commands",
+        Path.cwd() / ".ace" / "skills",
+        Path.cwd() / ".claude" / "skills",
+        Path.cwd() / ".claude" / "commands",
+    ]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for item in sorted(root.iterdir()):
+            if item.is_file() and item.suffix.lower() == ".md":
+                skills[item.stem.lower()] = item
+            elif item.is_dir():
+                sm = item / "SKILL.md"
+                if sm.is_file():
+                    skills[item.name.lower()] = sm
+    return skills
+
+def _ace_load_project_rules() -> str:
+    from pathlib import Path
+    parts = []
+    cwd = Path.cwd()
+    for fname in ("ACE.md", "CLAUDE.md", "AGENTS.md"):
+        p = cwd / fname
+        if p.is_file():
+            txt = p.read_text(encoding="utf-8", errors="ignore").strip()
+            if txt:
+                parts.append(f"[Project Rules from {fname}]\n{txt[:6000]}")
+            break
+    specs_dir = cwd / "docs" / "specs"
+    if specs_dir.is_dir():
+        spec_files = sorted(f.name for f in specs_dir.glob("*.md"))[:12]
+        if spec_files:
+            parts.append("[Project Specs Available in docs/specs/]: " + ", ".join(spec_files))
+    return "\n\n".join(parts)
+
+def _ace_load_user_memory() -> str:
+    if not _ACE_MEMORY_FILE.is_file():
+        return ""
+    txt = _ACE_MEMORY_FILE.read_text(encoding="utf-8", errors="ignore").strip()
+    return f"[User Persistent Memory]\n{txt[:3000]}" if txt else ""
+
+def _ace_inject_context(messages: list) -> list:
+    extras = []
+    mem = _ace_load_user_memory()
+    if mem:
+        extras.append(mem)
+    rules = _ace_load_project_rules()
+    if rules:
+        extras.append(rules)
+    if _ACE_ACTIVE_SKILLS:
+        for sname, scontent in _ACE_ACTIVE_SKILLS.items():
+            extras.append(f"[Active Skill: {sname}]\n{scontent[:4000]}")
+    if globals().get("_ACE_PLAN_MODE"):
+        extras.append(
+            "[PLAN MODE ACTIVE — STRICT READ-ONLY]\n"
+            "Do NOT modify files, create files, or run state-changing shell commands. "
+            "Inspect read-only context if needed and present a clear step-by-step plan for approval."
+        )
+    if not extras:
+        return list(messages)
+
+    injected = "\n\n".join(extras)
+    out = [dict(m) if isinstance(m, dict) else m for m in messages]
+    if out and isinstance(out[0], dict) and out[0].get("role") == "system":
+        base = out[0].get("content") or ""
+        out[0]["content"] = (base + "\n\n" + injected).strip()
+    else:
+        out.insert(0, {"role": "system", "content": injected})
+    return out
+
+def _ace_trim_messages(messages: list, max_chars: int = 24000) -> list:
+    def _size(ms):
+        return sum(len(str(m.get("content", ""))) for m in ms if isinstance(m, dict))
+    if _size(messages) <= max_chars or len(messages) <= 4:
+        return messages
+    sys_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+    rest = [m for m in messages if not (isinstance(m, dict) and m.get("role") == "system")]
+    keep_tail = []
+    budget = max(4000, max_chars - _size(sys_msgs))
+    used = 0
+    for m in reversed(rest):
+        sz = len(str(m.get("content", "")))
+        if used + sz > budget and keep_tail:
+            break
+        keep_tail.append(m)
+        used += sz
+    keep_tail.reverse()
+    dropped = len(rest) - len(keep_tail)
+    if dropped > 0:
+        notice = {"role": "system", "content": f"[Context Auto-Trimmed: {dropped} older turn(s) omitted to stay within TPM limits. Run /compact to summarize history.]"}
+        return sys_msgs + [notice] + keep_tail
+    return sys_msgs + keep_tail
+
+def _ace_expand_at_files(prompt: str) -> str:
+    import re
+    from pathlib import Path
+    if "@" not in prompt:
+        return prompt
+    matches = re.findall(r'(?:^|\s)@([^\s"\'`,;]+)', prompt)
+    if not matches:
+        return prompt
+    blocks = []
+    seen = set()
+    for raw_ref in matches:
+        ref = raw_ref.rstrip(".,;:?!)")
+        if not ref or ref in seen:
+            continue
+        p = Path(ref).expanduser()
+        if p.is_file():
+            seen.add(ref)
+            txt = p.read_text(encoding="utf-8", errors="replace")[:20000]
+            blocks.append(f"--- Attached File: {ref} ---\n{txt}")
+    if not blocks:
+        return prompt
+    print(f"📎 Attached {len(blocks)} file(s): {', '.join(sorted(seen))}")
+    return prompt + "\n\n" + "\n\n".join(blocks)
+
+def _ace_run_bang_shell(cmd_str: str) -> None:
+    import subprocess
+    cmd_str = cmd_str.strip()
+    if not cmd_str:
+        print("Usage: !<shell command> (example: !git status)")
+        return
+    try:
+        res = subprocess.run(cmd_str, shell=True, text=True, capture_output=True, timeout=60)
+        if res.stdout:
+            print(res.stdout, end="" if res.stdout.endswith("\n") else "\n")
+        if res.stderr:
+            print(res.stderr, end="" if res.stderr.endswith("\n") else "\n")
+        if res.returncode != 0:
+            print(f"[exit {res.returncode}]")
+    except Exception as e:
+        print(f"Shell error: {e}")
+
+def _ace_init_project_md() -> None:
+    from pathlib import Path
+    cwd = Path.cwd()
+    target = cwd / "ACE.md"
+    if target.exists():
+        try:
+            ans = input("ACE.md already exists. Overwrite? [y/N]: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nCancelled.")
+            return
+        if ans != "y":
+            print("Kept existing ACE.md.")
+            return
+    skip = {".git", "__pycache__", ".venv", "node_modules"}
+    entries = sorted(p.name + ("/" if p.is_dir() else "") for p in cwd.iterdir() if p.name not in skip)
+    specs_note = ""
+    specs_dir = cwd / "docs" / "specs"
+    if specs_dir.is_dir():
+        slist = sorted(f.name for f in specs_dir.glob("*.md"))
+        if slist:
+            specs_note = "\n## Architecture & Specs (`docs/specs/`)\n" + "\n".join(f"- `{s}`" for s in slist) + "\n"
+    content = (
+        f"# {cwd.name} — ACE Project Guide\n\n"
+        "## Repository Structure\n"
+        + "\n".join(f"- `{e}`" for e in entries[:40])
+        + "\n"
+        + specs_note
+        + "\n## Working Rules\n"
+        "- Prefer small, verified edits and run syntax/test checks before committing.\n"
+        "- Follow existing code conventions and avoid unrelated changes.\n"
+        "- When `docs/specs/` exists, validate architecture changes against those specs.\n"
+    )
+    target.write_text(content, encoding="utf-8")
+    print(f"✓ Created {target}. ACE will load it automatically in this directory.")
+
+def _ace_manage_memory(mode: str, arg: str = "") -> None:
+    _ACE_CFG_DIR.mkdir(parents=True, exist_ok=True)
+    lines = (
+        [l for l in _ACE_MEMORY_FILE.read_text(encoding="utf-8", errors="ignore").splitlines() if l.strip()]
+        if _ACE_MEMORY_FILE.exists()
+        else []
+    )
+    if mode == "show":
+        print("\n--- Persistent Memory (~/.config/ace/memory.md) ---")
+        if not lines:
+            print("(empty — use `/remember <preference>` to save facts across sessions)")
+        else:
+            for i, l in enumerate(lines, 1):
+                print(f"  {i}. {l}")
+        rules = _ace_load_project_rules()
+        print(f"Project rules loaded: {'yes' if rules else 'no (run /init to create ACE.md)'}\n")
+        return
+    if mode == "add":
+        fact = arg.strip()
+        if not fact:
+            print("Usage: /remember <fact or preference>")
+            return
+        entry = fact if fact.startswith("- ") else f"- {fact}"
+        lines.append(entry)
+        _ACE_MEMORY_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"✓ Remembered: {fact}")
+        return
+    if mode == "forget":
+        q = arg.strip().lower()
+        if not q:
+            print("Usage: /forget <keyword> or /forget all")
+            return
+        if q == "all":
+            _ACE_MEMORY_FILE.write_text("", encoding="utf-8")
+            print("✓ Cleared all persistent memory.")
+            return
+        kept = [l for l in lines if q not in l.lower()]
+        removed = len(lines) - len(kept)
+        _ACE_MEMORY_FILE.write_text(("\n".join(kept) + "\n") if kept else "", encoding="utf-8")
+        print(f"✓ Removed {removed} matching memory item(s).")
+
+def _ace_context_report(messages: list) -> None:
+    sys_chars = sum(len(str(m.get("content", ""))) for m in messages if isinstance(m, dict) and m.get("role") == "system")
+    chat_turns = [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    chat_chars = sum(len(str(m.get("content", ""))) for m in chat_turns)
+    mem_chars = len(_ace_load_user_memory())
+    rule_chars = len(_ace_load_project_rules())
+    skill_chars = sum(len(v) for v in _ACE_ACTIVE_SKILLS.values())
+    total_chars = sys_chars + chat_chars + mem_chars + rule_chars + skill_chars
+    est_tokens = total_chars // 4
+    soft_cap = 6000
+    pct = min(100, int((est_tokens / soft_cap) * 100))
+    filled = pct // 5
+    bar = "█" * filled + "░" * (20 - filled)
+    print(f"\n--- Context Window Usage (/context) ---")
+    print(f"  [{bar}] ~{est_tokens} / {soft_cap} tokens ({pct}% of Groq TPM soft cap)")
+    print(f"  Turns: {len(chat_turns)} | System: ~{sys_chars//4}t | Rules/Memory: ~{(mem_chars+rule_chars)//4}t | Skills: {len(_ACE_ACTIVE_SKILLS)} (~{skill_chars//4}t)")
+    print(f"  Plan Mode: {'ON' if _ACE_PLAN_MODE else 'OFF'} | Effort: {_ACE_EFFORT} | Auto-Quick: {'ON' if _ACE_AUTO_QUICK else 'OFF'} | Stream: {'ON' if _ACE_STREAM_MODE else 'OFF'}")
+    if pct >= 70:
+        print("  Tip: Run /compact to summarize history and free context space.")
+    print()
+
+def _ace_ask_direct(prompt: str, system_prompt: str, api_key: str, model_id: str = None) -> str:
+    import json, urllib.error, urllib.request
+    if not api_key:
+        return "No API key set. Run /key first."
+    orig_open = getattr(urllib.request.urlopen, "_ace_orig", urllib.request.urlopen)
+    order = [model_id] if model_id else [_ACE_20B_BACKUP, _ACE_120B_MODEL]
+    for m in order:
+        if not m:
+            continue
+        payload = {
+            "model": m,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt},
+            ],
+        }
+        if "gpt-oss-" in m.lower() and _ACE_EFFORT in ("low", "medium", "high"):
+            payload["reasoning_effort"] = _ACE_EFFORT
+        req = urllib.request.Request(
+            _ACE_RELAY_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json", "User-Agent": "ACE-CLI/60.9"},
+            method="POST",
+        )
+        try:
+            with orig_open(req, timeout=45) as r:
+                data = json.loads(r.read().decode("utf-8", errors="ignore"))
+                return data["choices"][0]["message"].get("content", "").strip()
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 404, 429):
+                continue
+            return f"Relay error: HTTP {e.code}"
+        except Exception as e:
+            return f"Request failed: {e}"
+    return "All models are currently busy. Try again shortly."
+
+def _ace_compact_history(messages: list, focus: str, api_key: str) -> None:
+    chat_turns = [m for m in messages if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+    if len(chat_turns) < 2:
+        print("Not enough conversation history to compact yet.")
+        return
+    transcript = "\n\n".join(
+        f"{m.get('role', '').upper()}: {str(m.get('content', ''))[:1500]}"
+        for m in chat_turns[-30:]
+    )
+    focus_line = f"\nExtra focus instruction: {focus}" if focus.strip() else ""
+    print("Compacting conversation history...")
+    summary = _ace_ask_direct(
+        f"Summarize this conversation into a compact engineering checkpoint preserving decisions, file paths, bugs, and next steps.{focus_line}\n\n{transcript[:16000]}",
+        "You produce crisp, dense technical context summaries in bullet points.",
+        api_key,
+        model_id=_ACE_20B_BACKUP,
+    )
+    if summary.startswith(("Relay error:", "Request failed:", "No API key", "All models")):
+        print(summary)
+        return
+    sys_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+    messages[:] = sys_msgs + [{"role": "assistant", "content": f"[Compacted Session Checkpoint]\n{summary}"}]
+    _ace_save_last_session(messages)
+    print("✓ Conversation compacted! Project rules, memory, and skills remain preserved.")
+
+def _ace_copy_last_reply(messages: list, arg: str = "") -> None:
+    replies = [
+        m.get("content", "")
+        for m in messages
+        if isinstance(m, dict) and m.get("role") == "assistant" and isinstance(m.get("content"), str) and m.get("content").strip()
+    ]
+    if not replies:
+        print("No ACE reply to copy yet.")
+        return
+    idx = 1
+    if arg.strip().isdigit():
+        idx = max(1, int(arg.strip()))
+    if idx > len(replies):
+        print(f"Only {len(replies)} reply(s) in this session.")
+        return
+    target = replies[-idx]
+    if _ace_write_clipboard(target):
+        print(f"✓ Copied reply #{idx} from end ({len(target)} chars) to clipboard.")
+    else:
+        print("Could not access system clipboard on this environment.")
+
+def _ace_git_diff_review(api_key: str, extra_args: str = "") -> None:
+    import subprocess
+    try:
+        diff = subprocess.run(["git", "diff"], capture_output=True, text=True, timeout=10).stdout
+        staged = subprocess.run(["git", "diff", "--cached"], capture_output=True, text=True, timeout=10).stdout
+        status = subprocess.run(["git", "status", "-s"], capture_output=True, text=True, timeout=10).stdout
+    except Exception as e:
+        print(f"Git error: {e}")
+        return
+    combined = (staged + "\n" + diff).strip()
+    if not combined:
+        print("Working tree has no diff to review." + (f"\nStatus:\n{status}" if status.strip() else ""))
+        return
+    print("Reviewing git diff...")
+    prompt = (
+        f"Review this git diff for bugs, edge cases, and security issues, then propose a concise commit message. {extra_args}\n\n"
+        f"--- git status ---\n{status[:2000]}\n\n--- git diff ---\n{combined[:14000]}"
+    )
+    ans = _ace_ask_direct(prompt, "You are a senior code reviewer. Be direct, concrete, and concise.", api_key, model_id=_ACE_120B_MODEL)
+    print("\n" + render_rich_text(ans) + "\n")
+
+def _ace_sanitize_session_name(name: str) -> str:
+    import re
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "-", name.strip()).strip("-")
+    return cleaned[:48]
+
+def _ace_save_named_session(messages: list, name: str) -> None:
+    import json
+    safe = _ace_sanitize_session_name(name)
+    if not safe:
+        print("Please provide a session name (e.g. /rename auth-refactor).")
+        return
+    turns = [
+        {"role": m.get("role"), "content": m.get("content", "")}
+        for m in messages
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str) and m.get("content").strip()
+    ]
+    _ACE_SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    out = _ACE_SESSIONS_DIR / f"{safe}.json"
+    out.write_text(json.dumps(turns[-60:], indent=2), encoding="utf-8")
+    globals()["_ACE_CURRENT_SESSION_NAME"] = safe
+    print(f"✓ Saved session '{safe}' ({len(turns)} message(s)).")
+
+def _ace_list_named_sessions() -> None:
+    import json
+    from datetime import datetime
+    _ACE_SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+    files = sorted(_ACE_SESSIONS_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    print("\n--- Saved Conversations (/chats) ---")
+    if not files:
+        print("  (none yet — use `/rename <name>` or `/fork <name>` to save a named chat)")
+    else:
+        for f in files[:25]:
+            try:
+                cnt = len(json.loads(f.read_text(encoding="utf-8")))
+            except Exception:
+                cnt = 0
+            ts = datetime.fromtimestamp(f.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            print(f"  • {f.stem:<24} ({cnt} msgs, {ts})")
+    print("  Use `/load <name>` or `/resume <name>` to reopen.\n")
+
+def _ace_load_named_session(messages: list, name: str) -> None:
+    import json
+    if not name.strip():
+        _ace_load_last_session(messages)
+        return
+    safe = _ace_sanitize_session_name(name)
+    target = _ACE_SESSIONS_DIR / f"{safe}.json"
+    if not target.exists():
+        print(f"Session '{safe}' not found. Run /chats to list saved sessions.")
+        return
+    try:
+        turns = json.loads(target.read_text(encoding="utf-8"))
+        sys_msgs = [m for m in messages if isinstance(m, dict) and m.get("role") == "system"]
+        messages[:] = sys_msgs + [m for m in turns if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+        globals()["_ACE_CURRENT_SESSION_NAME"] = safe
+        print(f"✓ Loaded session '{safe}' ({len(turns)} message(s)).")
+    except Exception as e:
+        print(f"Could not load session '{safe}': {e}")
+
+def _ace_rewind_turn(messages: list) -> None:
+    removed = 0
+    while messages and isinstance(messages[-1], dict) and messages[-1].get("role") == "assistant":
+        messages.pop()
+        removed += 1
+    while messages and isinstance(messages[-1], dict) and messages[-1].get("role") == "user":
+        messages.pop()
+        removed += 1
+        break
+    if removed:
+        _ace_save_last_session(messages)
+        print(f"✓ Rewound last exchange ({removed} message(s) removed).")
+    else:
+        print("Nothing to rewind.")
+
 def _ace_is_quick_prompt(payload) -> bool:
     import re
+    if globals().get("_ACE_PLAN_MODE"):
+        return False
     msgs = payload.get("messages")
     if not isinstance(msgs, list) or not msgs:
         return False
@@ -2048,7 +2538,7 @@ def _ace_is_quick_prompt(payload) -> bool:
     if not text or len(text) > 160 or len(text.split()) > 25 or "\n" in text:
         return False
     low = text.lower()
-    if "```" in low or "--- file:" in low or "--- piped input ---" in low:
+    if "```" in low or "--- file:" in low or "--- attached file:" in low or "--- piped input ---" in low:
         return False
     complex_triggers = (
         "file", "folder", "dir", "directory", "repo", "git", "bash", "shell",
@@ -2057,7 +2547,7 @@ def _ace_is_quick_prompt(payload) -> bool:
         "edit", "write", "delete", "remove", "install", "run ", "execute",
         "analyze", "analyse", "compare", "architect", "design", "explain in detail",
         "step by step", "step-by-step", "prove", "derive", "essay", "report",
-        "summarize this", "read ", "search ", "find ", "list ", "check ",
+        "summarize this", "read ", "search ", "find ", "list ", "check ", "spec",
     )
     if any(k in low for k in complex_triggers):
         return False
@@ -2168,7 +2658,7 @@ def build_oneshot_input(argv):
 def run_ace_selftest(current_key, relay_url, edition="full"):
     import ast, json, urllib.error, urllib.request
     from pathlib import Path
-    print(f"\n=== ACE Self-Test (v{"60.8"}, {edition.upper()}) ===")
+    print(f"\n=== ACE Self-Test (v{"60.9"}, {edition.upper()}) ===")
     ok = True
 
     try:
@@ -2216,7 +2706,7 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
     try:
         req = urllib.request.Request(
             f"{base}/v1/status",
-            headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.8"},
+            headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.9"},
         )
         with urllib.request.urlopen(req, timeout=8) as r:
             data = json.loads(r.read().decode("utf-8", errors="ignore"))
@@ -2243,7 +2733,7 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
             headers={
                 "Authorization": f"Bearer {current_key}",
                 "Content-Type": "application/json",
-                "User-Agent": "ACE-SelfTest/60.8",
+                "User-Agent": "ACE-SelfTest/60.9",
             },
             method="POST",
         )
@@ -2263,6 +2753,77 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
 
     print(f"=== Result: {'PASS' if ok else 'CHECK WARNINGS ABOVE'} ===\n")
     return 0 if ok else 1
+
+class _AceBufferedResp:
+    def __init__(self, body_bytes: bytes, status: int = 200, headers=None):
+        import io
+        self._bio = io.BytesIO(body_bytes)
+        self.status = status
+        self.code = status
+        self.headers = headers or {"Content-Type": "application/json"}
+    def read(self, *args, **kwargs):
+        return self._bio.read(*args, **kwargs)
+    def readline(self, *args, **kwargs):
+        return self._bio.readline(*args, **kwargs)
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        self.close()
+    def close(self):
+        self._bio.close()
+
+def _ace_consume_sse(resp):
+    import json, sys
+    content_parts = []
+    tool_calls_map = {}
+    printed_any = False
+    for raw_line in resp:
+        line = raw_line.decode("utf-8", errors="ignore").strip()
+        if not line.startswith("data:"):
+            continue
+        data_str = line[5:].strip()
+        if data_str == "[DONE]":
+            break
+        try:
+            chunk = json.loads(data_str)
+        except Exception:
+            continue
+        choices = chunk.get("choices") or []
+        if not choices:
+            continue
+        delta = choices[0].get("delta") or {}
+        piece = delta.get("content")
+        if piece:
+            if not printed_any:
+                sys.stdout.write("\n")
+                printed_any = True
+            sys.stdout.write(piece)
+            sys.stdout.flush()
+            content_parts.append(piece)
+        for tc in (delta.get("tool_calls") or []):
+            idx = tc.get("index", 0)
+            entry = tool_calls_map.setdefault(
+                idx,
+                {"id": tc.get("id", f"call_{idx}"), "type": "function", "function": {"name": "", "arguments": ""}},
+            )
+            if tc.get("id"):
+                entry["id"] = tc["id"]
+            fn = tc.get("function") or {}
+            if fn.get("name"):
+                entry["function"]["name"] += fn["name"]
+            if fn.get("arguments"):
+                entry["function"]["arguments"] += fn["arguments"]
+    if printed_any:
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+    full_content = "".join(content_parts)
+    if printed_any and full_content.strip():
+        globals()["_ACE_LAST_STREAMED_CONTENT"] = full_content.strip()
+    msg = {"role": "assistant", "content": full_content}
+    if tool_calls_map:
+        msg["tool_calls"] = [tool_calls_map[k] for k in sorted(tool_calls_map)]
+    assembled = {"choices": [{"index": 0, "message": msg, "finish_reason": "stop"}]}
+    return _AceBufferedResp(json.dumps(assembled).encode("utf-8"), status=getattr(resp, "status", 200))
 
 def _ace_install_20b_router():
     import io, json, time, urllib.error, urllib.request
@@ -2284,6 +2845,10 @@ def _ace_install_20b_router():
             return _orig_urlopen(url, *args, **kwargs)
         if not isinstance(payload, dict) or not payload.get("model"):
             return _orig_urlopen(url, *args, **kwargs)
+
+        # Inject persistent memory, ACE.md/CLAUDE.md rules, active skills, Plan Mode, and trim context
+        if isinstance(payload.get("messages"), list):
+            payload["messages"] = _ace_trim_messages(_ace_inject_context(payload["messages"]))
 
         req_model = str(payload["model"])
         auto_quick_hit = (
@@ -2318,21 +2883,24 @@ def _ace_install_20b_router():
         method = url.get_method()
         last_429 = None
         announced_switch = False
+        want_stream = bool(globals().get("_ACE_STREAM_MODE")) and bool(globals().get("_ACE_STREAM_HOOKED"))
 
         for model in candidates:
-            use_low_effort = (
-                (auto_quick_hit or bool(globals().get("_ACE_FORCE_20B")))
-                and "gpt-oss-" in model.lower()
-                and "reasoning_effort" not in payload
-            )
+            effort_setting = globals().get("_ACE_EFFORT", "auto")
+            chosen_effort = None
+            if "gpt-oss-" in model.lower() and "reasoning_effort" not in payload:
+                if effort_setting in ("low", "medium", "high"):
+                    chosen_effort = effort_setting
+                elif auto_quick_hit or bool(globals().get("_ACE_FORCE_20B")):
+                    chosen_effort = "low"
 
-            def _make_req(with_low_effort: bool):
-                if model == req_model and not with_low_effort:
-                    return url
+            def _make_req(effort_val, stream_flag):
                 new_payload = dict(payload)
                 new_payload["model"] = model
-                if with_low_effort:
-                    new_payload["reasoning_effort"] = "low"
+                if effort_val:
+                    new_payload["reasoning_effort"] = effort_val
+                if stream_flag:
+                    new_payload["stream"] = True
                 return urllib.request.Request(
                     full_url,
                     data=json.dumps(new_payload).encode("utf-8"),
@@ -2342,13 +2910,13 @@ def _ace_install_20b_router():
 
             try:
                 try:
-                    resp = _orig_urlopen(_make_req(use_low_effort), *args, **kwargs)
+                    resp = _orig_urlopen(_make_req(chosen_effort, want_stream), *args, **kwargs)
                 except urllib.error.HTTPError as e400:
-                    if use_low_effort and e400.code == 400:
+                    if (chosen_effort or want_stream) and e400.code in (400, 500):
                         raw400 = e400.read() if e400.fp is not None else b""
-                        txt400 = raw400.decode("utf-8", errors="ignore")
-                        if "reasoning_effort" in txt400.lower():
-                            resp = _orig_urlopen(_make_req(False), *args, **kwargs)
+                        txt400 = raw400.decode("utf-8", errors="ignore").lower()
+                        if "reasoning_effort" in txt400 or want_stream:
+                            resp = _orig_urlopen(_make_req(None, False), *args, **kwargs)
                         else:
                             raise urllib.error.HTTPError(
                                 e400.url, e400.code, e400.msg, e400.hdrs, io.BytesIO(raw400)
@@ -2370,6 +2938,10 @@ def _ace_install_20b_router():
                     elif _ACE_LAST_MODEL == _ACE_20B_BACKUP and model != _ACE_20B_BACKUP:
                         print(f"\n✓ {_ace_short_label(model)} available again — switched back from 20B.")
                 _ACE_LAST_MODEL = model
+
+                ctype = (resp.headers.get("Content-Type", "") if getattr(resp, "headers", None) else "").lower()
+                if want_stream and "text/event-stream" in ctype:
+                    return _ace_consume_sse(resp)
                 return resp
             except urllib.error.HTTPError as err:
                 raw_err = err.read() if err.fp is not None else b""
@@ -2848,6 +3420,120 @@ def main():
                 continue
             if cmd in ("/120b", "/1t"):
                 globals()["_ACE_FORCE_20B"] = False
+            # === ACE Claude-Code Commands (v60.9) ===
+            if cmd.startswith("!"):
+                _ace_run_bang_shell(cmd[1:])
+                continue
+            if cmd == "/init":
+                _ace_init_project_md()
+                continue
+            if cmd == "/plan":
+                globals()["_ACE_PLAN_MODE"] = not globals().get("_ACE_PLAN_MODE", False)
+                if globals()["_ACE_PLAN_MODE"]:
+                    print("✓ Plan Mode ON (read-only). ACE will propose plans before edits. Type /plan to exit.")
+                else:
+                    print("✓ Plan Mode OFF (execute mode).")
+                continue
+            if cmd == "/context":
+                _msgs_ctx = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_context_report(_msgs_ctx)
+                continue
+            if cmd == "/compact" or cmd.startswith("/compact "):
+                _msgs_cmp = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_compact_history(_msgs_cmp, cmd[8:].strip(), api_key)
+                continue
+            if cmd == "/btw" or cmd.startswith("/btw "):
+                _btw_q = cmd[4:].strip()
+                if not _btw_q:
+                    print("Usage: /btw <side question>")
+                    continue
+                _btw_q = _ace_expand_at_files(_btw_q)
+                _btw_ans = _ace_ask_direct(_btw_q, "Answer concisely and directly.", api_key, model_id=_ACE_20B_BACKUP)
+                print("\n" + render_rich_text(_btw_ans) + "\n")
+                continue
+            if cmd == "/memory":
+                _ace_manage_memory("show")
+                continue
+            if cmd == "/remember" or cmd.startswith("/remember "):
+                _ace_manage_memory("add", cmd[9:].strip())
+                continue
+            if cmd == "/forget" or cmd.startswith("/forget "):
+                _ace_manage_memory("forget", cmd[7:].strip())
+                continue
+            if cmd == "/copy" or cmd.startswith("/copy "):
+                _msgs_cp = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_copy_last_reply(_msgs_cp, cmd[5:].strip())
+                continue
+            if cmd in ("/diff", "/review", "/code-review") or cmd.startswith(("/diff ", "/review ", "/code-review ")):
+                _diff_arg = cmd.split(" ", 1)[1].strip() if " " in cmd else ""
+                _ace_git_diff_review(api_key, _diff_arg)
+                continue
+            if cmd == "/effort" or cmd.startswith("/effort "):
+                _eff = cmd[7:].strip().lower()
+                if _eff in ("low", "medium", "high", "auto"):
+                    globals()["_ACE_EFFORT"] = _eff
+                    print(f"✓ Reasoning effort set to: {_eff}")
+                else:
+                    print(f"Current effort: {globals().get('_ACE_EFFORT', 'auto')} (use: /effort low|medium|high|auto)")
+                continue
+            if cmd == "/stream":
+                globals()["_ACE_STREAM_MODE"] = not globals().get("_ACE_STREAM_MODE", False)
+                print(f"✓ Live SSE streaming {'ON' if globals()['_ACE_STREAM_MODE'] else 'OFF'} (auto-falls back if relay returns JSON).")
+                continue
+            if cmd == "/chats":
+                _ace_list_named_sessions()
+                continue
+            if cmd == "/load" or cmd.startswith("/load "):
+                _msgs_ld = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_load_named_session(_msgs_ld, cmd[5:].strip())
+                continue
+            if cmd == "/resume" or cmd.startswith("/resume "):
+                _msgs_rs = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_load_named_session(_msgs_rs, cmd[7:].strip())
+                continue
+            if cmd == "/rename" or cmd.startswith("/rename "):
+                _msgs_rn = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_save_named_session(_msgs_rn, cmd[7:].strip())
+                continue
+            if cmd == "/fork" or cmd.startswith("/fork "):
+                _msgs_fk = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_save_named_session(_msgs_fk, cmd[5:].strip() or "fork")
+                continue
+            if cmd in ("/rewind", "/undo"):
+                _msgs_rw = messages if ("messages" in locals() and isinstance(messages, list)) else []
+                _ace_rewind_turn(_msgs_rw)
+                continue
+            if cmd == "/skills":
+                _avail = _ace_discover_skills()
+                print("\n--- Discovered Skills (.ace/skills & .claude/skills) ---")
+                if not _avail:
+                    print("  (none found — add .md files to ~/.config/ace/skills/ or .ace/skills/)")
+                else:
+                    for _sn, _sp in _avail.items():
+                        _mark = " [ACTIVE]" if _sn in _ACE_ACTIVE_SKILLS else ""
+                        print(f"  • {_sn:<22}{_mark} ({_sp})")
+                print("  Use `/skill <name>` to toggle a skill, or `/skill clear`.\n")
+                continue
+            if cmd == "/skill" or cmd.startswith("/skill "):
+                _sk = cmd[6:].strip().lower()
+                if _sk == "clear":
+                    _ACE_ACTIVE_SKILLS.clear()
+                    print("✓ Cleared all active skills.")
+                    continue
+                _avail = _ace_discover_skills()
+                if not _sk or _sk not in _avail:
+                    print("Usage: /skill <name> (run /skills to list available skills)")
+                    continue
+                if _sk in _ACE_ACTIVE_SKILLS:
+                    del _ACE_ACTIVE_SKILLS[_sk]
+                    print(f"✓ Deactivated skill: {_sk}")
+                else:
+                    _ACE_ACTIVE_SKILLS[_sk] = _avail[_sk].read_text(encoding="utf-8", errors="ignore")
+                    print(f"✓ Activated skill: {_sk} ({_avail[_sk].name})")
+                continue
+            if not cmd.startswith("/") and "@" in cmd:
+                cmd = _ace_expand_at_files(cmd)
+            # === END ACE Claude-Code Commands ===
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
                 print("✓ Switched to 20B (openai/gpt-oss-20b). Type /120b or /1t to switch back.")
@@ -2868,7 +3554,7 @@ def main():
                 if _new_key:
                     api_key = _new_key
                 continue
-            if not cmd.startswith("/") and not api_key:
+            if not cmd.startswith(("/", "!")) and not api_key:
                 print_ace_key_box()
                 if _oneshot_prompt:
                     break

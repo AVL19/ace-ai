@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync master ~/ace-ai code into ~/ace-lite and local ~/.local/bin."""
+"""Sync master ~/ace-ai code and CI workflow into ~/ace-lite and local ~/.local/bin."""
 import ast
 import os
 import py_compile
@@ -45,7 +45,12 @@ def main() -> None:
             src_file = FULL_DIR / shared
             if src_file.exists():
                 shutil.copy2(src_file, LITE_DIR / shared)
-        print("✓ Synced ~/ace-ai -> ~/ace-lite (ace, version.json, .gitignore, LICENSE)")
+        src_ci = FULL_DIR / ".github" / "workflows" / "check.yml"
+        if src_ci.exists():
+            dst_ci = LITE_DIR / ".github" / "workflows" / "check.yml"
+            dst_ci.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_ci, dst_ci)
+        print("✓ Synced ~/ace-ai -> ~/ace-lite (ace, version.json, .gitignore, LICENSE, CI workflow)")
 
     LOCAL_BIN.mkdir(parents=True, exist_ok=True)
     CFG_DIR.mkdir(parents=True, exist_ok=True)
