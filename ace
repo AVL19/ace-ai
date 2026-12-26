@@ -2980,7 +2980,9 @@ def _ace_install_20b_router():
                 if err.code in (400, 404) and model != _ACE_20B_BACKUP:
                     _ACE_TIER_COOLDOWN[model] = time.time() + 600.0
                     _ace_save_cooldowns()
-                    print(f"\n⚡ {_ace_short_label(model)} unavailable (HTTP {err.code}) — falling back to 20B...")
+                    _rem = [m for m in candidates if m != model and _ACE_TIER_COOLDOWN.get(m, 0.0) <= time.time()]
+                    _nxt = _ace_short_label(_rem[0]) if _rem else "20B"
+                    print(f"\n⚡ {_ace_short_label(model)} unavailable (HTTP {err.code}) — trying {_nxt}...")
                     continue
                 if model == _ACE_20B_BACKUP and err.code in (400, 404):
                     print(
