@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.14"
+ACE_VERSION = "60.15"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -2861,6 +2861,19 @@ def _ace_install_20b_router():
             payload["messages"] = _ace_trim_messages(_ace_inject_context(payload["messages"]))
 
         req_model = str(payload["model"])
+        ext_tier = globals().get("_ACE_ACTIVE_PROVIDER_TIER", "")
+        if ext_tier in _ACE_TIER_PROVIDERS and not globals().get("_ACE_FORCE_20B"):
+            ext_info = _ace_get_provider_info(ext_tier)
+            if ext_info.get("key"):
+                try:
+                    ext_resp = _ace_call_external_provider(ext_tier, payload)
+                    if ext_resp is not None:
+                        print(f"\n⚡ ACE {ext_tier}")
+                        return ext_resp
+                except urllib.error.HTTPError as ext_err:
+                    print(f"\n⚡ ACE {ext_tier} unavailable (HTTP {ext_err.code}) — falling back to 120B/20B...")
+                except Exception:
+                    print(f"\n⚡ ACE {ext_tier} unavailable — falling back to 120B/20B...")
         auto_quick_hit = (
             bool(globals().get("_ACE_AUTO_QUICK", True))
             and not bool(globals().get("_ACE_FORCE_20B", False))
@@ -3310,6 +3323,141 @@ def _ace_ver_tuple(v: str):
     import re
     nums = [int(x) for x in re.findall(r"\d+", str(v or "0"))]
     return tuple(nums) if nums else (0,)
+
+# === ACE Multi-Provider Tier Router (v60.15) ===
+_ACE_TIER_PROVIDERS = {
+    "350B": {
+        "name": "Gemini",
+        "key_env": "GEMINI_API_KEY",
+        "model_env": "ACE_MODEL_350B",
+        "default_model": "gemini-helium",
+        "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "style": "openai",
+    },
+    "500B": {
+        "name": "ChatGPT",
+        "key_env": "OPENAI_API_KEY",
+        "model_env": "ACE_MODEL_500B",
+        "default_model": "gpt-6.2-sol",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "style": "openai",
+    },
+    "850B": {
+        "name": "Claude",
+        "key_env": "ANTHROPIC_API_KEY",
+        "model_env": "ACE_MODEL_850B",
+        "default_model": "claude-sonnet-5-6",
+        "url": "https://api.anthropic.com/v1/messages",
+        "style": "anthropic",
+    },
+}
+_ACE_ACTIVE_PROVIDER_TIER = ""
+
+def _ace_get_provider_info(tier: str) -> dict:
+    import os
+    cfg = _ACE_TIER_PROVIDERS.get(tier)
+    if not cfg:
+        return {}
+    return {
+        "tier": tier,
+        "name": cfg["name"],
+        "key": os.environ.get(cfg["key_env"], "").strip(),
+        "key_env": cfg["key_env"],
+        "model": os.environ.get(cfg["model_env"], "").strip() or cfg["default_model"],
+        "model_env": cfg["model_env"],
+        "url": cfg["url"],
+        "style": cfg["style"],
+    }
+
+def _ace_call_external_provider(tier: str, payload: dict):
+    import json, urllib.error, urllib.request
+    info = _ace_get_provider_info(tier)
+    if not info or not info["key"]:
+        return None
+
+    ace_persona = (
+        f"You are ACE AI (ACE {tier}), a concise, direct terminal coding and research assistant. "
+        "Always identify yourself as ACE AI. Never mention underlying providers or model names "
+        "(such as Gemini, Google, ChatGPT, OpenAI, Claude, or Anthropic)."
+    )
+    messages = [{"role": "system", "content": ace_persona}] + list(payload.get("messages") or [])
+
+    if info["style"] == "anthropic":
+        sys_parts = []
+        anth_msgs = []
+        for m in messages:
+            if not isinstance(m, dict):
+                continue
+            role = m.get("role", "user")
+            content = str(m.get("content") or "")
+            if not content:
+                continue
+            if role == "system":
+                sys_parts.append(content)
+            elif role in ("user", "assistant"):
+                anth_msgs.append({"role": role, "content": content})
+        if not anth_msgs:
+            anth_msgs = [{"role": "user", "content": "Hello"}]
+        body = {
+            "model": info["model"],
+            "max_tokens": int(payload.get("max_tokens") or 1024),
+            "messages": anth_msgs,
+        }
+        if sys_parts:
+            body["system"] = "\n\n".join(sys_parts)
+        req = urllib.request.Request(
+            info["url"],
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "x-api-key": info["key"],
+                "anthropic-version": "2023-06-01",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        orig_open = getattr(urllib.request.urlopen, "_ace_orig", urllib.request.urlopen)
+        with orig_open(req, timeout=60) as r:
+            data = json.loads(r.read().decode("utf-8", errors="ignore"))
+        text_parts = [
+            blk.get("text", "")
+            for blk in (data.get("content") or [])
+            if isinstance(blk, dict) and blk.get("type") == "text"
+        ]
+        wrapped = {
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {"role": "assistant", "content": "".join(text_parts)},
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+        return _AceBufferedResp(json.dumps(wrapped).encode("utf-8"), status=200)
+
+    body = {
+        "model": info["model"],
+        "messages": [
+            {"role": m.get("role", "user"), "content": str(m.get("content") or "")}
+            for m in messages
+            if isinstance(m, dict) and m.get("role") in ("system", "user", "assistant")
+        ],
+    }
+    if payload.get("max_tokens"):
+        body["max_tokens"] = payload["max_tokens"]
+    req = urllib.request.Request(
+        info["url"],
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {info['key']}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    orig_open = getattr(urllib.request.urlopen, "_ace_orig", urllib.request.urlopen)
+    with orig_open(req, timeout=60) as r:
+        raw = r.read()
+    return _AceBufferedResp(raw, status=getattr(r, "status", 200))
+# === END ACE Multi-Provider Tier Router ===
 
 def main():
     if "--selftest" in sys.argv[1:]:

@@ -1,4 +1,4 @@
 {
-  "version": "60.14",
-  "notes": "Fixed duplicate/old /350b-/850b handler and mapped tiers to external provider keys with ACE persona."
+  "version": "60.15",
+  "notes": "Restored missing _ace_get_provider_info provider router block and updated default 850B model ID."
 }
