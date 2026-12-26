@@ -4,29 +4,49 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f0f17" />
-  <title>ACE AI — Install App</title>
+  <title>ACE AI — Setup & Launcher</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <style>
     * { box-sizing: border-box; }
     body {
       margin: 0; min-height: 100vh; display: grid; place-items: center;
-      background: #0f0f17; color: #f8fafc;
+      background: radial-gradient(circle at top, #172033 0%, #0f0f17 55%);
+      color: #f8fafc;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       padding: 24px;
     }
     .card {
-      width: 100%; max-width: 560px; padding: 32px;
+      width: 100%; max-width: 600px; padding: 30px;
       background: #171723; border: 1px solid #2b2b3d; border-radius: 20px;
-      box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
     }
-    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
-    .brand img { width: 48px; height: 48px; border-radius: 12px; }
-    h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+    .brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    .brand-left { display: flex; align-items: center; gap: 14px; }
+    .brand img { width: 46px; height: 46px; border-radius: 12px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
     .status { font-size: 13px; color: #22c55e; margin-top: 2px; }
-    p { color: #cbd5e1; line-height: 1.55; margin: 12px 0 22px; }
+    .pill {
+      font-size: 11px; padding: 4px 10px; border-radius: 999px;
+      background: #232336; border: 1px solid #353550; color: #94a3b8;
+    }
+    .steps {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      margin: 0 0 22px;
+    }
+    .step {
+      padding: 8px 10px; border-radius: 10px; font-size: 12px; text-align: center;
+      background: #11111b; border: 1px solid #262638; color: #64748b;
+      transition: all .2s ease; cursor: pointer;
+    }
+    .step.active { background: #1c2c40; border-color: #38bdf8; color: #e0f2fe; font-weight: 600; }
+    .step.done { background: #13281d; border-color: #22c55e; color: #bbf7d0; }
+    .panel { display: none; animation: fadeIn .2s ease; }
+    .panel.active { display: block; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+    p { color: #cbd5e1; line-height: 1.55; margin: 0 0 18px; font-size: 14.5px; }
     .btn {
-      width: 100%; padding: 14px 18px; border: 0; border-radius: 12px;
+      width: 100%; padding: 13px 16px; border: 0; border-radius: 12px;
       font-size: 15px; font-weight: 600; cursor: pointer;
       background: #38bdf8; color: #0b1120; transition: transform .1s, opacity .15s;
     }
@@ -34,61 +54,206 @@
     .btn:active { transform: scale(0.99); }
     .btn.secondary {
       background: #232336; color: #e2e8f0; border: 1px solid #353550;
-      margin-top: 10px;
+      margin-top: 10px; font-size: 14px;
+    }
+    .btn.danger {
+      background: #ef4444; color: #fff; margin-top: 4px;
+    }
+    .btn.success {
+      background: #22c55e; color: #052e16;
     }
     .hint { font-size: 12.5px; color: #94a3b8; margin-top: 10px; min-height: 18px; }
-    .divider { height: 1px; background: #262638; margin: 24px 0; }
-    .label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; margin-bottom: 6px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+    .tab {
+      flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #2b2b3d;
+      background: #11111b; color: #94a3b8; font-size: 12.5px; cursor: pointer; font-weight: 600;
+    }
+    .tab.active { background: #232336; color: #f8fafc; border-color: #38bdf8; }
     .cmd {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       background: #0b0b12; border: 1px solid #262638; border-radius: 10px;
-      padding: 10px 12px; margin-bottom: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      padding: 11px 12px; margin-bottom: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 12.5px; color: #7dd3fc; overflow-x: auto;
     }
     .copy {
       flex-shrink: 0; background: #232336; color: #f8fafc; border: 1px solid #353550;
       border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
     }
+    .cleanup-box {
+      background: #1f1722; border: 1px solid #4c2638; border-radius: 14px;
+      padding: 16px; margin-bottom: 16px;
+    }
+    .cleanup-box h2 { margin: 0 0 6px; font-size: 16px; color: #fecdd3; }
+    .cleanup-box p { margin: 0; font-size: 13.5px; color: #f1d4dc; }
+    .toast {
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
+      background: #0b1120; border: 1px solid #38bdf8; color: #e0f2fe;
+      padding: 10px 16px; border-radius: 999px; font-size: 13px;
+      opacity: 0; pointer-events: none; transition: all .2s ease;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .row .btn { margin-top: 0; }
+    code { color: #7dd3fc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   </style>
 </head>
 <body>
   <main class="card">
     <div class="brand">
-      <img src="./icon.svg" alt="ACE AI" />
-      <div>
-        <h1>ACE AI</h1>
-        <div class="status">● Ready to install</div>
+      <div class="brand-left">
+        <img src="./icon.svg" alt="ACE AI" />
+        <div>
+          <h1>ACE AI</h1>
+          <div id="statusText" class="status">● Ready to install</div>
+        </div>
       </div>
+      <span id="osBadge" class="pill">Detecting OS…</span>
     </div>
 
-    <p>Install ACE AI as a standalone app directly from your browser—no ZIP extraction or manual <code>install.bat</code> needed.</p>
-
-    <button id="installBtn" class="btn">Install ACE App</button>
-    <div id="installHint" class="hint">Works in Chrome, Edge, Brave, and Safari (Add to Home Screen).</div>
-
-    <div class="divider"></div>
-
-    <div class="label">Optional: 1-Line Terminal CLI Install (Windows PowerShell)</div>
-    <div class="cmd">
-      <span id="winCmd">irm https://raw.githubusercontent.com/AVL19/ace-ai/main/install.ps1 | iex</span>
-      <button class="copy" data-target="winCmd">Copy</button>
+    <div class="steps">
+      <div id="step1" class="step active" onclick="goStep(1)">1. Install App</div>
+      <div id="step2" class="step" onclick="goStep(2)">2. Install CLI</div>
+      <div id="step3" class="step" onclick="goStep(3)">3. Finish & Launch</div>
     </div>
 
-    <div class="label">Optional: 1-Line Terminal CLI Install (Linux / macOS)</div>
-    <div class="cmd">
-      <span id="nixCmd">curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash</span>
-      <button class="copy" data-target="nixCmd">Copy</button>
-    </div>
+    <!-- Step 1: PWA Install -->
+    <section id="panel1" class="panel active">
+      <p>Install ACE AI as a standalone desktop or mobile app—no ZIP extraction or manual <code>install.bat</code> needed.</p>
+      <button id="installBtn" class="btn">Install ACE App</button>
+      <div id="installHint" class="hint">Works in Chrome, Edge, Brave, and Safari (Add to Home Screen).</div>
+      <button class="btn secondary" onclick="goStep(2)">Already installed? Continue to CLI Setup →</button>
+    </section>
 
-    <a href="https://github.com/AVL19/ace-ai/releases/latest" style="text-decoration:none;">
-      <button class="btn secondary" type="button">View Latest GitHub Release</button>
-    </a>
+    <!-- Step 2: CLI Install -->
+    <section id="panel2" class="panel">
+      <p>Copy and run this one-line command in your terminal to install the <code>ace</code> CLI tool:</p>
+      <div class="tabs">
+        <button id="tabNix" class="tab active" onclick="selectOS('nix')">Linux / macOS</button>
+        <button id="tabWin" class="tab" onclick="selectOS('win')">Windows PowerShell</button>
+      </div>
+      <div class="cmd">
+        <span id="cliCmd">curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash</span>
+        <button class="copy" onclick="copyText('cliCmd', 'CLI install command copied!')">Copy</button>
+      </div>
+      <button class="btn success" onclick="markCliDone()">I ran this — Next Step →</button>
+      <button class="btn secondary" onclick="goStep(3)">Skip directly to Cleanup & Launch</button>
+    </section>
+
+    <!-- Step 3: Cleanup Prompt -->
+    <section id="panel3" class="panel">
+      <div class="cleanup-box">
+        <h2>Now you can remove this safely</h2>
+        <p>Click the button below to remove this installer file from your setup, then type <code>ace</code> in your terminal.</p>
+      </div>
+
+      <button id="removeFileBtn" class="btn danger" onclick="handleRemoveFile()">Remove this file & finish</button>
+      <div id="removeHint" class="hint">Clears this setup prompt and copies <code>ace</code> to your clipboard.</div>
+
+      <div style="margin-top:14px;">
+        <div class="cmd">
+          <span id="launchCmd">ace</span>
+          <button class="copy" onclick="copyText('launchCmd', 'Copied! Paste ace in your terminal.')">Copy</button>
+        </div>
+        <div class="cmd" style="margin-bottom:0;">
+          <span id="cleanCmd">rm -f launch-pwa.command launch-pwa.bat</span>
+          <button class="copy" onclick="copyText('cleanCmd', 'Cleanup command copied!')">Copy</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btn secondary" onclick="goStep(1)">↺ Start Over</button>
+        <a href="https://github.com/AVL19/ace-ai/releases/latest" style="text-decoration:none;">
+          <button class="btn secondary" type="button" style="width:100%;">GitHub Releases</button>
+        </a>
+      </div>
+    </section>
   </main>
+
+  <div id="toast" class="toast">Copied!</div>
 
   <script>
     let deferredPrompt = null;
+    let currentOS = /win/i.test(navigator.userAgent) ? "win" : "nix";
+    const osBadge = document.getElementById("osBadge");
+    const statusText = document.getElementById("statusText");
     const installBtn = document.getElementById("installBtn");
     const installHint = document.getElementById("installHint");
+    const toast = document.getElementById("toast");
+
+    const CMDS = {
+      nix: {
+        cli: "curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash",
+        clean: "rm -f launch-pwa.command",
+        label: "Linux / macOS",
+      },
+      win: {
+        cli: "irm https://raw.githubusercontent.com/AVL19/ace-ai/main/install.ps1 | iex",
+        clean: "del launch-pwa.bat",
+        label: "Windows",
+      },
+    };
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("show");
+      clearTimeout(window._tTimer);
+      window._tTimer = setTimeout(() => toast.classList.remove("show"), 2000);
+    }
+
+    function selectOS(os) {
+      currentOS = os;
+      document.getElementById("tabNix").classList.toggle("active", os === "nix");
+      document.getElementById("tabWin").classList.toggle("active", os === "win");
+      document.getElementById("cliCmd").textContent = CMDS[os].cli;
+      document.getElementById("cleanCmd").textContent = CMDS[os].clean;
+      osBadge.textContent = CMDS[os].label;
+    }
+
+    function goStep(n) {
+      [1, 2, 3].forEach((i) => {
+        document.getElementById("panel" + i).classList.toggle("active", i === n);
+        const s = document.getElementById("step" + i);
+        s.classList.toggle("active", i === n);
+        if (i < n) s.classList.add("done");
+      });
+    }
+
+    function markCliDone() {
+      document.getElementById("step2").classList.add("done");
+      statusText.textContent = "● CLI ready — clean up & launch";
+      goStep(3);
+    }
+
+    function copyText(id, msg) {
+      const text = document.getElementById(id).textContent;
+      navigator.clipboard.writeText(text).then(() => showToast(msg || "Copied!"));
+    }
+
+    function handleRemoveFile() {
+      const box = document.querySelector(".cleanup-box");
+      const btn = document.getElementById("removeFileBtn");
+      const hint = document.getElementById("removeHint");
+
+      navigator.clipboard.writeText("ace").catch(() => {});
+      localStorage.setItem("ace_installer_done", "1");
+
+      document.getElementById("step3").classList.add("done");
+      statusText.textContent = "✓ Ready — type ace in your terminal";
+      box.style.background = "#13281d";
+      box.style.borderColor = "#22c55e";
+      box.innerHTML =
+        "<h2 style='color:#bbf7d0'>✓ All set!</h2>" +
+        "<p style='color:#dcfce7'>You can safely delete the downloaded installer/ZIP file. " +
+        "<code>ace</code> is copied to your clipboard—open your terminal and paste it.</p>";
+      btn.textContent = "✓ Removed from setup — copy ace again";
+      btn.className = "btn success";
+      btn.onclick = () => copyText("launchCmd", "Copied! Type ace in your terminal.");
+      hint.textContent = "Run the cleanup command below if you still have launch-pwa on disk.";
+      showToast("Copied `ace` — safe to delete the installer file!");
+    }
+
+    selectOS(currentOS);
 
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});
@@ -97,38 +262,37 @@
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       deferredPrompt = e;
-      installHint.textContent = "Click 'Install ACE App' above to launch the installer.";
-      // Attempt to show prompt automatically on first user gesture if supported
+      installHint.textContent = "Click 'Install ACE App' above to launch the native installer.";
     });
 
     installBtn.addEventListener("click", async () => {
       if (deferredPrompt) {
         deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
-        installHint.textContent =
-          outcome === "accepted"
-            ? "ACE AI is installing—look for it in your apps menu."
-            : "Install dismissed. You can click 'Install ACE App' anytime.";
         deferredPrompt = null;
+        if (outcome === "accepted") {
+          document.getElementById("step1").classList.add("done");
+          installBtn.textContent = "✓ ACE AI Installed";
+          installBtn.classList.add("success");
+          statusText.textContent = "● App installed";
+          showToast("ACE AI installed!");
+          setTimeout(() => goStep(2), 900);
+        } else {
+          installHint.textContent = "Install dismissed. Click 'Install ACE App' anytime.";
+        }
       } else {
         installHint.textContent =
-          "Open your browser menu → 'Install app' (or on iPhone/iPad: Share → 'Add to Home Screen').";
+          "Use your browser menu → 'Install app' (or continue to Step 2 for the CLI).";
+        goStep(2);
       }
     });
 
     window.addEventListener("appinstalled", () => {
+      document.getElementById("step1").classList.add("done");
       installBtn.textContent = "✓ ACE AI Installed";
-      installHint.textContent = "You can now launch ACE AI from your desktop or home screen.";
-    });
-
-    document.querySelectorAll(".copy").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const text = document.getElementById(btn.dataset.target).textContent;
-        navigator.clipboard.writeText(text).then(() => {
-          btn.textContent = "Copied!";
-          setTimeout(() => (btn.textContent = "Copy"), 1500);
-        });
-      });
+      installBtn.classList.add("success");
+      statusText.textContent = "● App installed";
+      setTimeout(() => goStep(2), 800);
     });
   </script>
 </body>
