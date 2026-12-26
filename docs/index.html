@@ -126,7 +126,7 @@
         </div>
       </div>
       <div class="badges">
-        <span id="verBadge" class="pill ver">v60.20</span>
+        <span id="verBadge" class="pill ver">v60.21</span>
         <span id="osBadge" class="pill">Detecting…</span>
       </div>
     </div>
@@ -185,11 +185,12 @@
     <div id="view-chat" class="view">
       <div class="chat-cfg">
         <input id="relayUrl" type="url" placeholder="Your ace-relay Worker URL (https://.../v1/chat/completions)" />
-        <select id="tierSel">
-          <option value="low">ACE 120B</option>
-          <option value="medium">ACE 350B</option>
-          <option value="high">ACE 500B</option>
-          <option value="20b">ACE 20B</option>
+        <select id="tierSel" aria-label="ACE Tier">
+          <option value="20b">ACE Flash (20B)</option>
+          <option value="low" selected>ACE Core (120B)</option>
+          <option value="medium">ACE Pro (350B)</option>
+          <option value="high">ACE Max (500B)</option>
+          <option value="high">ACE Ultra (850B)</option>
         </select>
       </div>
       <div id="chatLog" class="chat-log">

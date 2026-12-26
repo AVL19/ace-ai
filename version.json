@@ -1,4 +1,4 @@
 {
-  "version": "60.20",
-  "notes": "Added /export, /apply diff preview, /alias templates, PWA Web Chat + Prompt Library + Share Target + live version badge, MIT LICENSE, and auto-release workflow."
+  "version": "60.21",
+  "notes": "Added ACE tier display names: Flash (20B), Core (120B), Pro (350B), Max (500B), and Ultra (850B) with slash aliases and updated PWA dropdown."
 }

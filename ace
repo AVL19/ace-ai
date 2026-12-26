@@ -1434,7 +1434,7 @@ def _run_agent_turn_inner(history, headless=False):
                 print(f"{ORANGE}{BOLD}{ace_label}{RESET}\n{content}\n")
                 if total_tokens:
                     tps = total_tokens / total_time
-                    print(f"{DIM}[{total_tokens} tokens @ {tps:.1f} tok/s | {globals().get("_ACE_ACTIVE_TIER_LABEL", "120B")}]{RESET}\n")
+                    print(f"{DIM}[{total_tokens} tokens @ {tps:.1f} tok/s | {globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")}]{RESET}\n")
             compact_old_tool_outputs(history)
             return
 
@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.20"
+ACE_VERSION = "60.21"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1971,7 +1971,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print("  --- Setup & Models ---")
     print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
-    print("  /120b | /350b | /500b | /850b | /20b  Switch ACE tier")
+    print("  /20b Flash | /120b Core | /350b Pro | /500b Max | /850b Ultra")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
     print("  /export [file] | /apply <f> | /alias  Export chat, diff apply & templates")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
@@ -2031,7 +2031,7 @@ _ACE_SELECTED_TIER_MODEL = ""
 _ACE_QUICK_MODEL = __import__("os").environ.get("ACE_QUICK_MODEL", "").strip() or _ACE_20B_BACKUP
 _ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 _ACE_FORCE_20B = False
-_ACE_ACTIVE_TIER_LABEL = "120B"
+_ACE_ACTIVE_TIER_LABEL = "Core"
 _ACE_AUTO_QUICK = True
 _ACE_PLAN_MODE = False
 _ACE_EFFORT = "auto"
@@ -3572,7 +3572,7 @@ def _ace_handle_extra_cmd(raw_cmd: str) -> bool:
     low = stripped.lower()
 
     if low == "/version":
-        tier = globals().get("_ACE_ACTIVE_TIER_LABEL", "120B")
+        tier = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
         rules = _ace_find_project_rules()
         print(f"ACE AI v{_ace_get_version()} | Active tier: ACE {tier}")
         print(f"Project rules: {rules if rules else 'none found'}")
@@ -3872,7 +3872,7 @@ def main():
             if cmd in ("/120b",):
                 globals()["_ACE_FORCE_20B"] = False
                 globals()["_ACE_EFFORT"] = "low"
-                globals()["_ACE_ACTIVE_TIER_LABEL"] = "120B"
+                globals()["_ACE_ACTIVE_TIER_LABEL"] = "Core"
             # === ACE Claude-Code Commands (v60.9) ===
             if cmd.startswith("!"):
                 _ace_run_bang_shell(cmd[1:])
@@ -3991,8 +3991,10 @@ def main():
                 continue
             if _ace_handle_v6020_cmd(cmd):
                 continue
+            _ACE_TIER_ALIAS_MAP = {"/flash": "/20b", "/core": "/120b", "/pro": "/350b", "/max": "/500b", "/ultra": "/850b"}
+            cmd = _ACE_TIER_ALIAS_MAP.get(cmd, cmd)
             if cmd in ("/350b", "/500b", "/850b"):
-                _t_cfg = {"/350b": ("350B", "medium"), "/500b": ("500B", "high"), "/850b": ("850B", "high")}
+                _t_cfg = {"/350b": ("Pro", "medium"), "/500b": ("Max", "high"), "/850b": ("Ultra", "high")}
                 _t_name, _t_eff = _t_cfg[cmd]
                 globals()["_ACE_FORCE_20B"] = False
                 globals()["_ACE_AUTO_QUICK"] = False
@@ -4003,7 +4005,7 @@ def main():
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
                 globals()["_ACE_EFFORT"] = "low"
-                globals()["_ACE_ACTIVE_TIER_LABEL"] = "20B"
+                globals()["_ACE_ACTIVE_TIER_LABEL"] = "Flash"
                 print("✓ Switched to ACE 20B. Type /120b to switch back.")
                 continue
             if cmd == "/resume":
