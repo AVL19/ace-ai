@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0f0f17" />
-  <title>ACE AI — Setup & Launcher</title>
+  <title>ACE AI — Companion App & Setup</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <style>
@@ -14,87 +14,104 @@
       background: radial-gradient(circle at top, #172033 0%, #0f0f17 55%);
       color: #f8fafc;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 24px;
+      padding: 20px;
     }
     .card {
-      width: 100%; max-width: 600px; padding: 30px;
+      width: 100%; max-width: 680px; padding: 26px;
       background: #171723; border: 1px solid #2b2b3d; border-radius: 20px;
       box-shadow: 0 24px 64px rgba(0,0,0,0.5);
     }
-    .brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-    .brand-left { display: flex; align-items: center; gap: 14px; }
-    .brand img { width: 46px; height: 46px; border-radius: 12px; }
-    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
-    .status { font-size: 13px; color: #22c55e; margin-top: 2px; }
+    .brand { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .brand-left { display: flex; align-items: center; gap: 12px; }
+    .brand img { width: 44px; height: 44px; border-radius: 12px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .status { font-size: 12.5px; color: #22c55e; margin-top: 2px; }
+    .badges { display: flex; gap: 6px; align-items: center; }
     .pill {
       font-size: 11px; padding: 4px 10px; border-radius: 999px;
-      background: #232336; border: 1px solid #353550; color: #94a3b8;
+      background: #232336; border: 1px solid #353550; color: #cbd5e1;
     }
-    .steps {
+    .pill.ver { border-color: #38bdf8; color: #7dd3fc; }
+    .nav {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
-      margin: 0 0 22px;
+      margin-bottom: 18px;
     }
+    .nav-btn {
+      padding: 9px 10px; border-radius: 10px; font-size: 13px; font-weight: 600;
+      background: #11111b; border: 1px solid #262638; color: #94a3b8; cursor: pointer;
+    }
+    .nav-btn.active { background: #1c2c40; border-color: #38bdf8; color: #e0f2fe; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
     .step {
-      padding: 8px 10px; border-radius: 10px; font-size: 12px; text-align: center;
-      background: #11111b; border: 1px solid #262638; color: #64748b;
-      transition: all .2s ease; cursor: pointer;
+      padding: 7px 8px; border-radius: 9px; font-size: 12px; text-align: center;
+      background: #11111b; border: 1px solid #262638; color: #64748b; cursor: pointer;
     }
     .step.active { background: #1c2c40; border-color: #38bdf8; color: #e0f2fe; font-weight: 600; }
     .step.done { background: #13281d; border-color: #22c55e; color: #bbf7d0; }
-    .panel { display: none; animation: fadeIn .2s ease; }
+    .panel { display: none; }
     .panel.active { display: block; }
-    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-    p { color: #cbd5e1; line-height: 1.55; margin: 0 0 18px; font-size: 14.5px; }
+    p { color: #cbd5e1; line-height: 1.5; margin: 0 0 14px; font-size: 14px; }
     .btn {
-      width: 100%; padding: 13px 16px; border: 0; border-radius: 12px;
-      font-size: 15px; font-weight: 600; cursor: pointer;
-      background: #38bdf8; color: #0b1120; transition: transform .1s, opacity .15s;
+      width: 100%; padding: 12px 16px; border: 0; border-radius: 11px;
+      font-size: 14.5px; font-weight: 600; cursor: pointer;
+      background: #38bdf8; color: #0b1120;
     }
-    .btn:hover { opacity: 0.92; }
-    .btn:active { transform: scale(0.99); }
-    .btn.secondary {
-      background: #232336; color: #e2e8f0; border: 1px solid #353550;
-      margin-top: 10px; font-size: 14px;
-    }
-    .btn.danger {
-      background: #ef4444; color: #fff; margin-top: 4px;
-    }
-    .btn.success {
-      background: #22c55e; color: #052e16;
-    }
-    .hint { font-size: 12.5px; color: #94a3b8; margin-top: 10px; min-height: 18px; }
+    .btn.secondary { background: #232336; color: #e2e8f0; border: 1px solid #353550; margin-top: 8px; font-size: 13.5px; }
+    .btn.danger { background: #ef4444; color: #fff; }
+    .btn.success { background: #22c55e; color: #052e16; }
+    .hint { font-size: 12px; color: #94a3b8; margin-top: 8px; min-height: 16px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 10px; }
     .tab {
-      flex: 1; padding: 8px; border-radius: 8px; border: 1px solid #2b2b3d;
+      flex: 1; padding: 7px; border-radius: 8px; border: 1px solid #2b2b3d;
       background: #11111b; color: #94a3b8; font-size: 12.5px; cursor: pointer; font-weight: 600;
     }
     .tab.active { background: #232336; color: #f8fafc; border-color: #38bdf8; }
     .cmd {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
       background: #0b0b12; border: 1px solid #262638; border-radius: 10px;
-      padding: 11px 12px; margin-bottom: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12.5px; color: #7dd3fc; overflow-x: auto;
+      padding: 10px 12px; margin-bottom: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; color: #7dd3fc; overflow-x: auto;
     }
     .copy {
       flex-shrink: 0; background: #232336; color: #f8fafc; border: 1px solid #353550;
-      border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
+      border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer;
     }
     .cleanup-box {
-      background: #1f1722; border: 1px solid #4c2638; border-radius: 14px;
-      padding: 16px; margin-bottom: 16px;
+      background: #1f1722; border: 1px solid #4c2638; border-radius: 12px;
+      padding: 14px; margin-bottom: 12px;
     }
-    .cleanup-box h2 { margin: 0 0 6px; font-size: 16px; color: #fecdd3; }
-    .cleanup-box p { margin: 0; font-size: 13.5px; color: #f1d4dc; }
+    .cleanup-box h2 { margin: 0 0 4px; font-size: 15px; color: #fecdd3; }
+    .cleanup-box p { margin: 0; font-size: 13px; color: #f1d4dc; }
+    /* Chat UI */
+    .chat-cfg { display: grid; grid-template-columns: 1fr 110px; gap: 8px; margin-bottom: 10px; }
+    input, select, textarea {
+      width: 100%; background: #0b0b12; border: 1px solid #2b2b3d; border-radius: 9px;
+      color: #f8fafc; padding: 9px 11px; font-size: 13px; font-family: inherit;
+    }
+    .chat-log {
+      height: 260px; overflow-y: auto; background: #0b0b12; border: 1px solid #262638;
+      border-radius: 12px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .msg { padding: 9px 12px; border-radius: 10px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; max-width: 90%; }
+    .msg.user { background: #1c2c40; border: 1px solid #38bdf8; align-self: flex-end; }
+    .msg.ace { background: #171723; border: 1px solid #2b2b3d; align-self: flex-start; }
+    .chat-send-row { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
+    /* Prompts UI */
+    .prompt-item {
+      background: #0b0b12; border: 1px solid #262638; border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .prompt-item strong { display: block; font-size: 13px; color: #e2e8f0; }
+    .prompt-item span { font-size: 12px; color: #94a3b8; }
     .toast {
-      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px);
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(20px);
       background: #0b1120; border: 1px solid #38bdf8; color: #e0f2fe;
-      padding: 10px 16px; border-radius: 999px; font-size: 13px;
+      padding: 9px 15px; border-radius: 999px; font-size: 12.5px;
       opacity: 0; pointer-events: none; transition: all .2s ease;
-      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-    .row .btn { margin-top: 0; }
     code { color: #7dd3fc; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   </style>
 </head>
@@ -105,104 +122,132 @@
         <img src="./icon.svg" alt="ACE AI" />
         <div>
           <h1>ACE AI</h1>
-          <div id="statusText" class="status">● Ready to install</div>
+          <div id="statusText" class="status">● Ready</div>
         </div>
       </div>
-      <span id="osBadge" class="pill">Detecting OS…</span>
+      <div class="badges">
+        <span id="verBadge" class="pill ver">v60.20</span>
+        <span id="osBadge" class="pill">Detecting…</span>
+      </div>
     </div>
 
-    <div class="steps">
-      <div id="step1" class="step active" onclick="goStep(1)">1. Install App</div>
-      <div id="step2" class="step" onclick="goStep(2)">2. Install CLI</div>
-      <div id="step3" class="step" onclick="goStep(3)">3. Finish & Launch</div>
+    <div class="nav">
+      <button class="nav-btn active" onclick="showView('setup', this)">Setup Wizard</button>
+      <button class="nav-btn" onclick="showView('chat', this)">Web Chat</button>
+      <button class="nav-btn" onclick="showView('prompts', this)">Prompt Library</button>
     </div>
 
-    <!-- Step 1: PWA Install -->
-    <section id="panel1" class="panel active">
-      <p>Install ACE AI as a standalone desktop or mobile app—no ZIP extraction or manual <code>install.bat</code> needed.</p>
-      <button id="installBtn" class="btn">Install ACE App</button>
-      <div id="installHint" class="hint">Works in Chrome, Edge, Brave, and Safari (Add to Home Screen).</div>
-      <button class="btn secondary" onclick="goStep(2)">Already installed? Continue to CLI Setup →</button>
-    </section>
-
-    <!-- Step 2: CLI Install -->
-    <section id="panel2" class="panel">
-      <p>Copy and run this one-line command in your terminal to install the <code>ace</code> CLI tool:</p>
-      <div class="tabs">
-        <button id="tabNix" class="tab active" onclick="selectOS('nix')">Linux / macOS</button>
-        <button id="tabWin" class="tab" onclick="selectOS('win')">Windows PowerShell</button>
-      </div>
-      <div class="cmd">
-        <span id="cliCmd">curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash</span>
-        <button class="copy" onclick="copyText('cliCmd', 'CLI install command copied!')">Copy</button>
-      </div>
-      <button class="btn success" onclick="markCliDone()">I ran this — Next Step →</button>
-      <button class="btn secondary" onclick="goStep(3)">Skip directly to Cleanup & Launch</button>
-    </section>
-
-    <!-- Step 3: Cleanup Prompt -->
-    <section id="panel3" class="panel">
-      <div class="cleanup-box">
-        <h2>Now you can remove this safely</h2>
-        <p>Click the button below to remove this installer file from your setup, then type <code>ace</code> in your terminal.</p>
+    <!-- VIEW 1: SETUP WIZARD -->
+    <div id="view-setup" class="view active">
+      <div class="steps">
+        <div id="step1" class="step active" onclick="goStep(1)">1. Install App</div>
+        <div id="step2" class="step" onclick="goStep(2)">2. Install CLI</div>
+        <div id="step3" class="step" onclick="goStep(3)">3. Finish & Launch</div>
       </div>
 
-      <button id="removeFileBtn" class="btn danger" onclick="handleRemoveFile()">Remove this file & finish</button>
-      <div id="removeHint" class="hint">Clears this setup prompt and copies <code>ace</code> to your clipboard.</div>
+      <section id="panel1" class="panel active">
+        <p>Install ACE AI as a standalone desktop or mobile app—no ZIP extraction or manual <code>install.bat</code> needed.</p>
+        <button id="installBtn" class="btn">Install ACE App</button>
+        <div id="installHint" class="hint">Works in Chrome, Edge, Brave, and Safari (Add to Home Screen).</div>
+        <button class="btn secondary" onclick="goStep(2)">Already installed? Continue to CLI Setup →</button>
+      </section>
 
-      <div style="margin-top:14px;">
+      <section id="panel2" class="panel">
+        <p>Copy and run this one-line command in your terminal to install the <code>ace</code> CLI tool:</p>
+        <div class="tabs">
+          <button id="tabNix" class="tab active" onclick="selectOS('nix')">Linux / macOS</button>
+          <button id="tabWin" class="tab" onclick="selectOS('win')">Windows PowerShell</button>
+        </div>
         <div class="cmd">
-          <span id="launchCmd">ace</span>
-          <button class="copy" onclick="copyText('launchCmd', 'Copied! Paste ace in your terminal.')">Copy</button>
+          <span id="cliCmd">curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash</span>
+          <button class="copy" onclick="copyText('cliCmd', 'CLI command copied!')">Copy</button>
         </div>
-        <div class="cmd" style="margin-bottom:0;">
-          <span id="cleanCmd">rm -f launch-pwa.command launch-pwa.bat</span>
-          <button class="copy" onclick="copyText('cleanCmd', 'Cleanup command copied!')">Copy</button>
-        </div>
-      </div>
+        <button class="btn success" onclick="goStep(3)">I ran this — Next Step →</button>
+      </section>
 
-      <div class="row">
-        <button class="btn secondary" onclick="goStep(1)">↺ Start Over</button>
-        <a href="https://github.com/AVL19/ace-ai/releases/latest" style="text-decoration:none;">
-          <button class="btn secondary" type="button" style="width:100%;">GitHub Releases</button>
-        </a>
+      <section id="panel3" class="panel">
+        <div class="cleanup-box">
+          <h2>Now you can remove this safely</h2>
+          <p>Click this button to clear this setup step, delete the downloaded launcher if needed, and type <code>ace</code> in your terminal.</p>
+        </div>
+        <button id="removeFileBtn" class="btn danger" onclick="handleRemoveFile()">Remove this file & finish</button>
+        <div id="removeHint" class="hint">Copies <code>ace</code> to your clipboard for quick terminal launch.</div>
+        <div style="margin-top:12px;">
+          <div class="cmd">
+            <span id="cleanCmd">rm -f launch-pwa.command</span>
+            <button class="copy" onclick="copyText('cleanCmd', 'Cleanup command copied!')">Copy</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- VIEW 2: WEB CHAT -->
+    <div id="view-chat" class="view">
+      <div class="chat-cfg">
+        <input id="relayUrl" type="url" placeholder="Your ace-relay Worker URL (https://.../v1/chat/completions)" />
+        <select id="tierSel">
+          <option value="low">ACE 120B</option>
+          <option value="medium">ACE 350B</option>
+          <option value="high">ACE 500B</option>
+          <option value="20b">ACE 20B</option>
+        </select>
       </div>
-    </section>
+      <div id="chatLog" class="chat-log">
+        <div class="msg ace">ACE AI ready. Enter your ace-relay URL above to chat directly from this app.</div>
+      </div>
+      <div class="chat-send-row">
+        <input id="chatInput" type="text" placeholder="Ask ACE anything..." onkeydown="if(event.key==='Enter')sendChat()" />
+        <button class="btn" onclick="sendChat()">Send</button>
+      </div>
+      <div id="chatHint" class="hint">Messages stay in your browser and send directly to your configured relay endpoint.</div>
+    </div>
+
+    <!-- VIEW 3: PROMPT LIBRARY -->
+    <div id="view-prompts" class="view">
+      <div id="promptList"></div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:10px;">
+        <input id="newPromptTitle" type="text" placeholder="Label (e.g. Review Diff)" />
+        <input id="newPromptText" type="text" placeholder="Prompt text..." />
+      </div>
+      <button class="btn secondary" onclick="addPrompt()">+ Save Reusable Prompt</button>
+    </div>
   </main>
 
   <div id="toast" class="toast">Copied!</div>
 
   <script>
     let deferredPrompt = null;
-    let currentOS = /win/i.test(navigator.userAgent) ? "win" : "nix";
     const osBadge = document.getElementById("osBadge");
+    const verBadge = document.getElementById("verBadge");
     const statusText = document.getElementById("statusText");
-    const installBtn = document.getElementById("installBtn");
-    const installHint = document.getElementById("installHint");
     const toast = document.getElementById("toast");
 
     const CMDS = {
-      nix: {
-        cli: "curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash",
-        clean: "rm -f launch-pwa.command",
-        label: "Linux / macOS",
-      },
-      win: {
-        cli: "irm https://raw.githubusercontent.com/AVL19/ace-ai/main/install.ps1 | iex",
-        clean: "del launch-pwa.bat",
-        label: "Windows",
-      },
+      nix: { cli: "curl -fsSL https://raw.githubusercontent.com/AVL19/ace-ai/main/install.sh | bash", clean: "rm -f launch-pwa.command", label: "Linux / macOS" },
+      win: { cli: "irm https://raw.githubusercontent.com/AVL19/ace-ai/main/install.ps1 | iex", clean: "del launch-pwa.bat", label: "Windows" },
     };
+
+    const DEFAULT_PROMPTS = [
+      { title: "Explain Error", text: "Explain this error and give the minimal fix step by step:" },
+      { title: "Write Commit Message", text: "Write a concise Conventional Commit message for this diff:" },
+      { title: "Review Diff", text: "Review this diff for bugs, edge cases, and simpler alternatives:" },
+    ];
 
     function showToast(msg) {
       toast.textContent = msg;
       toast.classList.add("show");
-      clearTimeout(window._tTimer);
-      window._tTimer = setTimeout(() => toast.classList.remove("show"), 2000);
+      clearTimeout(window._t);
+      window._t = setTimeout(() => toast.classList.remove("show"), 2000);
+    }
+
+    function showView(name, btn) {
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
+      document.getElementById("view-" + name).classList.add("active");
+      if (btn) btn.classList.add("active");
     }
 
     function selectOS(os) {
-      currentOS = os;
       document.getElementById("tabNix").classList.toggle("active", os === "nix");
       document.getElementById("tabWin").classList.toggle("active", os === "win");
       document.getElementById("cliCmd").textContent = CMDS[os].cli;
@@ -211,7 +256,7 @@
     }
 
     function goStep(n) {
-      [1, 2, 3].forEach((i) => {
+      [1, 2, 3].forEach(i => {
         document.getElementById("panel" + i).classList.toggle("active", i === n);
         const s = document.getElementById("step" + i);
         s.classList.toggle("active", i === n);
@@ -219,80 +264,129 @@
       });
     }
 
-    function markCliDone() {
-      document.getElementById("step2").classList.add("done");
-      statusText.textContent = "● CLI ready — clean up & launch";
-      goStep(3);
-    }
-
     function copyText(id, msg) {
-      const text = document.getElementById(id).textContent;
-      navigator.clipboard.writeText(text).then(() => showToast(msg || "Copied!"));
+      navigator.clipboard.writeText(document.getElementById(id).textContent).then(() => showToast(msg || "Copied!"));
     }
 
     function handleRemoveFile() {
-      const box = document.querySelector(".cleanup-box");
-      const btn = document.getElementById("removeFileBtn");
-      const hint = document.getElementById("removeHint");
-
       navigator.clipboard.writeText("ace").catch(() => {});
-      localStorage.setItem("ace_installer_done", "1");
-
       document.getElementById("step3").classList.add("done");
       statusText.textContent = "✓ Ready — type ace in your terminal";
+      const box = document.querySelector(".cleanup-box");
       box.style.background = "#13281d";
       box.style.borderColor = "#22c55e";
-      box.innerHTML =
-        "<h2 style='color:#bbf7d0'>✓ All set!</h2>" +
-        "<p style='color:#dcfce7'>You can safely delete the downloaded installer/ZIP file. " +
-        "<code>ace</code> is copied to your clipboard—open your terminal and paste it.</p>";
-      btn.textContent = "✓ Removed from setup — copy ace again";
-      btn.className = "btn success";
-      btn.onclick = () => copyText("launchCmd", "Copied! Type ace in your terminal.");
-      hint.textContent = "Run the cleanup command below if you still have launch-pwa on disk.";
-      showToast("Copied `ace` — safe to delete the installer file!");
+      box.innerHTML = "<h2 style='color:#bbf7d0'>✓ All set!</h2><p style='color:#dcfce7'>Safe to delete the installer/ZIP file. <code>ace</code> is copied—open your terminal and paste it.</p>";
+      showToast("Copied `ace` to clipboard!");
     }
 
-    selectOS(currentOS);
+    // Live version badge from GitHub Raw
+    fetch("https://raw.githubusercontent.com/AVL19/ace-ai/main/version.json")
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && d.version) { verBadge.textContent = "v" + d.version; verBadge.title = d.notes || ""; } })
+      .catch(() => {});
 
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    // Share-target handler (opens Web Chat pre-filled)
+    const params = new URLSearchParams(location.search);
+    const shared = [params.get("title"), params.get("text"), params.get("url")].filter(Boolean).join("\n");
+    if (shared) {
+      document.getElementById("chatInput").value = shared;
+      showView("chat", document.querySelectorAll(".nav-btn")[1]);
     }
 
-    window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      installHint.textContent = "Click 'Install ACE App' above to launch the native installer.";
-    });
+    // Relay URL persistence
+    const relayInput = document.getElementById("relayUrl");
+    relayInput.value = localStorage.getItem("ace_relay_url") || "";
+    relayInput.addEventListener("change", () => localStorage.setItem("ace_relay_url", relayInput.value.trim()));
 
-    installBtn.addEventListener("click", async () => {
+    async function sendChat() {
+      const input = document.getElementById("chatInput");
+      const text = input.value.trim();
+      const url = relayInput.value.trim();
+      if (!text) return;
+      if (!url) { showToast("Enter your ace-relay URL first."); relayInput.focus(); return; }
+      localStorage.setItem("ace_relay_url", url);
+
+      const log = document.getElementById("chatLog");
+      const u = document.createElement("div"); u.className = "msg user"; u.textContent = text; log.appendChild(u);
+      input.value = "";
+      const a = document.createElement("div"); a.className = "msg ace"; a.textContent = "Thinking…"; log.appendChild(a);
+      log.scrollTop = log.scrollHeight;
+
+      const sel = document.getElementById("tierSel").value;
+      const model = sel === "20b" ? "openai/gpt-oss-20b" : "openai/gpt-oss-120b";
+      const body = {
+        model,
+        messages: [
+          { role: "system", content: "You are ACE AI, a fast and helpful coding assistant." },
+          { role: "user", content: text },
+        ],
+      };
+      if (sel !== "20b") body.reasoning_effort = sel;
+
+      try {
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const data = await res.json();
+        a.textContent = data?.choices?.[0]?.message?.content || JSON.stringify(data);
+      } catch (err) {
+        a.textContent = "Request failed: " + err.message;
+      }
+      log.scrollTop = log.scrollHeight;
+    }
+
+    // Prompt library
+    function getPrompts() {
+      try { return JSON.parse(localStorage.getItem("ace_prompts")) || DEFAULT_PROMPTS; } catch { return DEFAULT_PROMPTS; }
+    }
+    function renderPrompts() {
+      const box = document.getElementById("promptList");
+      box.innerHTML = "";
+      getPrompts().forEach((p, idx) => {
+        const row = document.createElement("div");
+        row.className = "prompt-item";
+        row.innerHTML = `<div><strong>${p.title}</strong><span>${p.text}</span></div>`;
+        const useBtn = document.createElement("button");
+        useBtn.className = "copy";
+        useBtn.textContent = "Use";
+        useBtn.onclick = () => {
+          document.getElementById("chatInput").value = p.text + " ";
+          showView("chat", document.querySelectorAll(".nav-btn")[1]);
+          document.getElementById("chatInput").focus();
+        };
+        row.appendChild(useBtn);
+        box.appendChild(row);
+      });
+    }
+    function addPrompt() {
+      const t = document.getElementById("newPromptTitle").value.trim();
+      const x = document.getElementById("newPromptText").value.trim();
+      if (!t || !x) return;
+      const list = getPrompts();
+      list.push({ title: t, text: x });
+      localStorage.setItem("ace_prompts", JSON.stringify(list));
+      document.getElementById("newPromptTitle").value = "";
+      document.getElementById("newPromptText").value = "";
+      renderPrompts();
+      showToast("Prompt saved!");
+    }
+
+    selectOS(/win/i.test(navigator.userAgent) ? "win" : "nix");
+    renderPrompts();
+
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+    window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; });
+    document.getElementById("installBtn").addEventListener("click", async () => {
       if (deferredPrompt) {
         deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
         deferredPrompt = null;
         if (outcome === "accepted") {
           document.getElementById("step1").classList.add("done");
-          installBtn.textContent = "✓ ACE AI Installed";
-          installBtn.classList.add("success");
-          statusText.textContent = "● App installed";
           showToast("ACE AI installed!");
-          setTimeout(() => goStep(2), 900);
-        } else {
-          installHint.textContent = "Install dismissed. Click 'Install ACE App' anytime.";
+          setTimeout(() => goStep(2), 800);
         }
       } else {
-        installHint.textContent =
-          "Use your browser menu → 'Install app' (or continue to Step 2 for the CLI).";
         goStep(2);
       }
-    });
-
-    window.addEventListener("appinstalled", () => {
-      document.getElementById("step1").classList.add("done");
-      installBtn.textContent = "✓ ACE AI Installed";
-      installBtn.classList.add("success");
-      statusText.textContent = "● App installed";
-      setTimeout(() => goStep(2), 800);
     });
   </script>
 </body>

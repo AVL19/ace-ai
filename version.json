@@ -1,4 +1,4 @@
 {
-  "version": "60.19",
-  "notes": "Added ANSI Markdown, Tab autocomplete, --raw flag, git-root ACE.md finder, secret guard, /version, /commit, /test, and hidden selftest IDs."
+  "version": "60.20",
+  "notes": "Added /export, /apply diff preview, /alias templates, PWA Web Chat + Prompt Library + Share Target + live version badge, MIT LICENSE, and auto-release workflow."
 }

@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.19"
+ACE_VERSION = "60.20"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1973,6 +1973,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
     print("  /120b | /350b | /500b | /850b | /20b  Switch ACE tier")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
+    print("  /export [file] | /apply <f> | /alias  Export chat, diff apply & templates")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
     print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
     print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
@@ -3613,6 +3614,134 @@ def _ace_handle_extra_cmd(raw_cmd: str) -> bool:
     return False
 # === END ACE v60.19 Upgrade Helpers ===
 
+# === ACE v60.20 Companion Helpers ===
+import difflib as _ace_difflib
+
+_ACE_TEMPLATES_PATH = _AcePath.home() / ".ace" / "templates.json"
+
+def _ace_load_templates() -> dict:
+    try:
+        if _ACE_TEMPLATES_PATH.is_file():
+            data = json.loads(_ACE_TEMPLATES_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {
+        "/pr": "Write a concise pull request title and description for the current staged git diff.",
+        "/doc": "Add clear docstrings and type hints to the selected code without changing behavior.",
+    }
+
+def _ace_save_templates(tpls: dict) -> None:
+    _ACE_TEMPLATES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _ACE_TEMPLATES_PATH.write_text(json.dumps(tpls, indent=2) + "\n", encoding="utf-8")
+
+def _ace_preview_and_apply(target_path: str, new_content: str) -> bool:
+    """Show a colorized unified diff and ask [y/n] before writing changes."""
+    p = _AcePath(target_path)
+    old_lines = p.read_text(encoding="utf-8").splitlines(keepends=True) if p.is_file() else []
+    new_lines = new_content.splitlines(keepends=True)
+    diff = list(_ace_difflib.unified_diff(old_lines, new_lines, fromfile=f"a/{p}", tofile=f"b/{p}"))
+    if not diff:
+        print("No changes to apply.")
+        return False
+    for line in diff:
+        if line.startswith("+") and not line.startswith("+++"):
+            print(f"\033[32m{line.rstrip()}\033[0m")
+        elif line.startswith("-") and not line.startswith("---"):
+            print(f"\033[31m{line.rstrip()}\033[0m")
+        elif line.startswith("@@"):
+            print(f"\033[36m{line.rstrip()}\033[0m")
+        else:
+            print(line.rstrip())
+    ans = input(f"Apply changes to {p}? [y/N]: ").strip().lower()
+    if ans == "y":
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(new_content, encoding="utf-8")
+        print(f"✓ Applied changes to {p}")
+        return True
+    print("Skipped writing file.")
+    return False
+
+def _ace_handle_v6020_cmd(raw_cmd: str) -> bool:
+    """Handle /export, /apply, and /alias. Returns True if handled."""
+    stripped = raw_cmd.strip()
+    low = stripped.lower()
+
+    if low.startswith("/export"):
+        parts = stripped.split(None, 1)
+        out_name = parts[1].strip() if len(parts) > 1 else "ace-session.md"
+        out_path = _AcePath(out_name)
+        lines = [f"# ACE AI Session Export (v{_ace_get_version()})\n"]
+        # Grab common history containers if present in module globals
+        hist = None
+        for key in ("messages", "history", "_ACE_HISTORY", "chat_history"):
+            val = globals().get(key)
+            if isinstance(val, list) and val:
+                hist = val
+                break
+        if hist:
+            for item in hist:
+                if isinstance(item, dict):
+                    role = item.get("role", "note").upper()
+                    content = item.get("content", "")
+                    lines.append(f"\n## {role}\n\n{content}\n")
+                else:
+                    lines.append(f"\n- {item}\n")
+        else:
+            lines.append("\n_No saved messages found in memory for this session._\n")
+        out_path.write_text("".join(lines), encoding="utf-8")
+        print(f"✓ Exported session to {out_path.resolve()}")
+        return True
+
+    if low.startswith("/apply"):
+        parts = stripped.split(None, 2)
+        if len(parts) < 2:
+            print("Usage: /apply <file>  (or /apply <file> <replacement_text>)")
+            return True
+        target = parts[1]
+        if len(parts) == 3:
+            _ace_preview_and_apply(target, parts[2])
+        else:
+            print(f"Paste replacement content for {target}, then press Ctrl+D on a new line:")
+            try:
+                content = _ace_sys.stdin.read()
+                _ace_preview_and_apply(target, content)
+            except Exception as e:
+                print(f"Could not read input: {e}")
+        return True
+
+    if low.startswith("/alias"):
+        parts = stripped.split(None, 2)
+        tpls = _ace_load_templates()
+        if len(parts) == 1:
+            print(f"Custom templates ({_ACE_TEMPLATES_PATH}):")
+            for k, v in tpls.items():
+                print(f"  {k} -> {v}")
+            print("Add/update: /alias /name Your reusable prompt text")
+            return True
+        if len(parts) == 2 and parts[1].lower() == "reset":
+            _ACE_TEMPLATES_PATH.unlink(missing_ok=True)
+            print("✓ Reset templates to defaults.")
+            return True
+        if len(parts) == 3:
+            name = parts[1] if parts[1].startswith("/") else "/" + parts[1]
+            tpls[name] = parts[2]
+            _ace_save_templates(tpls)
+            print(f"✓ Saved template {name} in {_ACE_TEMPLATES_PATH}")
+            return True
+        print("Usage: /alias [/name prompt text | reset]")
+        return True
+
+    # Expand saved template commands if matched directly
+    tpls = _ace_load_templates()
+    if stripped in tpls:
+        print(f"Template ({stripped}): {tpls[stripped]}")
+        return True
+
+    return False
+# === END ACE v60.20 Companion Helpers ===
+
 def main():
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:
@@ -3859,6 +3988,8 @@ def main():
                 cmd = _ace_expand_at_files(cmd)
             # === END ACE Claude-Code Commands ===
             if _ace_handle_extra_cmd(cmd):
+                continue
+            if _ace_handle_v6020_cmd(cmd):
                 continue
             if cmd in ("/350b", "/500b", "/850b"):
                 _t_cfg = {"/350b": ("350B", "medium"), "/500b": ("500B", "high"), "/850b": ("850B", "high")}

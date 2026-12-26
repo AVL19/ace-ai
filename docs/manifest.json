@@ -1,7 +1,7 @@
 {
   "name": "ACE AI",
   "short_name": "ACE AI",
-  "description": "Fast AI coding assistant and terminal toolkit.",
+  "description": "Fast AI coding assistant, web chat, and terminal toolkit.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -14,5 +14,14 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./index.html",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

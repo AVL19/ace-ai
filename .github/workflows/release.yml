@@ -1,0 +1,30 @@
+name: Auto Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["version.json"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: ver
+        run: |
+          echo "version=$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')" >> "$GITHUB_OUTPUT"
+          echo "notes=$(python3 -c 'import json; print(json.load(open("version.json")).get("notes", "New release"))')" >> "$GITHUB_OUTPUT"
+      - name: Create GitHub Release if new
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${{ steps.ver.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists."
+          else
+            gh release create "$TAG" --title "ACE $TAG" --notes "${{ steps.ver.outputs.notes }}"
+          fi
