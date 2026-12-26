@@ -15,24 +15,4 @@ jobs:
         with:
           python-version: "3.11"
       - name: Verify Python syntax and version sync
-        run: |
-          python3 - << 'PY'
-          import ast, json, py_compile, re, tempfile
-          from pathlib import Path
-
-          for fname in ("ace", "aceplorer.py", "sync_repos.py"):
-              p = Path(fname)
-              if p.exists():
-                  src = p.read_text(encoding="utf-8")
-                  ast.parse(src)
-                  with tempfile.NamedTemporaryFile(suffix=".pyc") as tmp:
-                      py_compile.compile(str(p), cfile=tmp.name, doraise=True)
-                  print(f"OK syntax: {fname}")
-
-          vdata = json.loads(Path("version.json").read_text(encoding="utf-8"))
-          vjson = str(vdata["version"]).strip()
-          ace_src = Path("ace").read_text(encoding="utf-8")
-          if f'"{vjson}"' not in ace_src and f"'{vjson}'" not in ace_src:
-              raise SystemExit(f"Version mismatch: version.json has {vjson} but ace does not.")
-          print(f"OK version sync: v{vjson}")
-          PY
+        run: python3 -c "import ast, json, py_compile, tempfile, pathlib; [ast.parse(pathlib.Path(f).read_text(encoding='utf-8')) or py_compile.compile(f, cfile=tempfile.NamedTemporaryFile(suffix='.pyc').name, doraise=True) for f in ('ace', 'aceplorer.py', 'sync_repos.py') if pathlib.Path(f).exists()]; v = str(json.loads(pathlib.Path('version.json').read_text(encoding='utf-8'))['version']).strip(); s = pathlib.Path('ace').read_text(encoding='utf-8'); assert ('\"'+v+'\"' in s or \"'\"+v+\"'\" in s), f'Version mismatch: {v}'; print(f'OK: syntax & v{v}')"
