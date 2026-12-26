@@ -1,4 +1,4 @@
 {
-  "version": "60.10",
-  "notes": "Added /350b, /500b, /850b tier slots, fixed --selftest early exit, and 404->20B fallback."
+  "version": "60.11",
+  "notes": "Removed 1T/2T model slot; kept /120b, /350b, /500b, /850b, and /20b."
 }

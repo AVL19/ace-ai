@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.10"
+ACE_VERSION = "60.11"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1786,7 +1786,7 @@ def print_startup_cheatsheet(repo_kind: str = "full", detailed: bool = False) ->
     browser_tip = "/upgrade-full (add browser)" if repo_kind == "lite" else "/browser (open ACEPLORER)"
     print(f"\n[{edition}] Quick Commands:")
     print(f"  /key        Set API key (https://sites.google.com/view/ace-ai-/)")
-    print(f"  /1t | /120b Switch model   |  {browser_tip}")
+    print(f"  /120b Switch model   |  {browser_tip}")
     print("  /clear      Reset chat     |  /save    Export chat to Desktop")
     print("  /status     Relay quota    |  /doctor  Diagnostics  |  /update  Update\n")
     if detailed:
@@ -2019,7 +2019,7 @@ def load_ace_api_key() -> str:
 # === ACE 20B Sticky Cooldown Router (v60.9) ===
 _ACE_EDITION = "full"
 _ACE_120B_MODEL = "openai/gpt-oss-120b"
-_ACE_1T_MODEL = "minimaxai/minimax-m2.7"
+_ACE_1T_MODEL = ""
 _ACE_20B_BACKUP = "openai/gpt-oss-20b"
 _ACE_350B_MODEL = __import__("os").environ.get("ACE_MODEL_350B", "").strip()
 _ACE_500B_MODEL = __import__("os").environ.get("ACE_MODEL_500B", "").strip()
@@ -2945,7 +2945,7 @@ def _ace_install_20b_router():
                             if m and _ACE_TIER_COOLDOWN.get(m, 0.0) > time.time()
                         ]
                         wait_left = int(max(0, min(active_waits))) if active_waits else 60
-                        print(f"\n⚡ 120B/1T cooling down — using 20B backup (~{wait_left}s until retry)...")
+                        print(f"\n⚡ 120B cooling down — using 20B backup (~{wait_left}s until retry)...")
                     elif _ACE_LAST_MODEL == _ACE_20B_BACKUP and model != _ACE_20B_BACKUP:
                         print(f"\n✓ {_ace_short_label(model)} available again — switched back from 20B.")
                 _ACE_LAST_MODEL = model
@@ -3437,7 +3437,7 @@ def main():
             if cmd in ("/cancel", "/stop"):
                 print(f"{DIM}Nothing running right now.{RESET}\n")
                 continue
-            if cmd in ("/120b", "/1t"):
+            if cmd in ("/120b",):
                 globals()["_ACE_FORCE_20B"] = False
             # === ACE Claude-Code Commands (v60.9) ===
             if cmd.startswith("!"):
@@ -3642,7 +3642,7 @@ def main():
                     dot = "*" if IS_WINDOWS else "●"
                     print(f"{GREEN}{dot} Locked to ACE {ACTIVE_TIER}{RESET}\n")
                 else:
-                    print(f"{YELLOW}Active: {ACTIVE_TIER}  |  Usage: /50, /120, /200, or /1t{RESET}\n")
+                    print(f"{YELLOW}Active: {ACTIVE_TIER}  |  Usage: /50, /120, /200,{RESET}\n")
                 continue
             if cmd == "/watch":
                 if not arg:
