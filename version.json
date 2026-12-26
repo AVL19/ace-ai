@@ -1,4 +1,4 @@
 {
-  "version": "60.9",
-  "notes": "Claude Code workflows (/init, /plan, /compact, /context, /btw, /memory, /diff, /skills, /chats, /copy, /effort, /stream, !cmd, @file), ACEPLORER bookmarks/history/selection Ask ACE, and GitHub Actions CI."
+  "version": "60.10",
+  "notes": "Added /350b, /500b, /850b tier slots, fixed --selftest early exit, and 404->20B fallback."
 }
