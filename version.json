@@ -1,4 +1,4 @@
 {
-  "version": "60.18",
-  "notes": "Show active tier (120B/350B/500B/850B/20B) in token stats footer and thinking status line."
+  "version": "60.19",
+  "notes": "Added ANSI Markdown, Tab autocomplete, --raw flag, git-root ACE.md finder, secret guard, /version, /commit, /test, and hidden selftest IDs."
 }

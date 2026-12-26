@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.18"
+ACE_VERSION = "60.19"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1972,6 +1972,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
     print("  /120b | /350b | /500b | /850b | /20b  Switch ACE tier")
+    print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
     print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
     print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
     print(browser_line)
@@ -3464,7 +3465,155 @@ def _ace_call_external_provider(tier: str, payload: dict):
     return _AceBufferedResp(raw, status=getattr(r, "status", 200))
 # === END ACE Multi-Provider Tier Router ===
 
+# === ACE v60.19 Upgrade Helpers ===
+import os as _ace_os
+import re as _ace_re
+import sys as _ace_sys
+import subprocess as _ace_sp
+from pathlib import Path as _AcePath
+
+_ACE_RAW_MODE = "--raw" in _ace_sys.argv
+if _ACE_RAW_MODE:
+    _ace_sys.argv = [a for a in _ace_sys.argv if a != "--raw"]
+
+def _ace_get_version() -> str:
+    try:
+        vf = _AcePath(__file__).resolve().parent / "version.json"
+        if vf.exists():
+            return str(json.loads(vf.read_text(encoding="utf-8")).get("version", "60.19"))
+    except Exception:
+        pass
+    return "60.19"
+
+def _ace_render_ansi_md(text: str) -> str:
+    """Convert **bold**, `inline code`, and ```fenced blocks``` to clean ANSI styling."""
+    if not text or _ACE_RAW_MODE or not _ace_sys.stdout.isatty():
+        return text
+    out_lines = []
+    in_code = False
+    for line in text.splitlines():
+        if line.strip().startswith("```"):
+            in_code = not in_code
+            out_lines.append(f"\033[90m{line}\033[0m")
+            continue
+        if in_code:
+            out_lines.append(f"\033[96m{line}\033[0m")
+            continue
+        line = _ace_re.sub(r"\*\*([^\*\n]+)\*\*", r"\033[1m\1\033[0m", line)
+        line = _ace_re.sub(r"`([^`\n]+)`", r"\033[36m\1\033[0m", line)
+        out_lines.append(line)
+    return "\n".join(out_lines)
+
+def _ace_find_project_rules(start_dir=None):
+    """Walk up to git root looking for ACE.md or CLAUDE.md."""
+    cur = _AcePath(start_dir or _ace_os.getcwd()).resolve()
+    for p in [cur] + list(cur.parents):
+        for fname in ("ACE.md", "CLAUDE.md"):
+            cand = p / fname
+            if cand.is_file():
+                return cand
+        if (p / ".git").exists():
+            break
+    return None
+
+_ACE_SECRET_PATTERNS = (".env", ".pem", ".key", "id_rsa", "id_ed25519", "credentials.json")
+
+def _ace_check_secret_path(path_str: str) -> bool:
+    """Warn user before sending likely secret files. Returns True if allowed to proceed."""
+    name = _AcePath(path_str).name.lower()
+    if any(pat in name for pat in _ACE_SECRET_PATTERNS):
+        if _ACE_RAW_MODE or not _ace_sys.stdin.isatty():
+            return False
+        ans = input(f"⚠ '{path_str}' may contain secrets. Send it to ACE? [y/N]: ").strip().lower()
+        return ans == "y"
+    return True
+
+def _ace_setup_readline():
+    """Enable Tab autocomplete for /commands and @file paths."""
+    if _ACE_RAW_MODE or not _ace_sys.stdin.isatty():
+        return
+    try:
+        import readline
+        cmds = [
+            "/120b", "/350b", "/500b", "/850b", "/20b", "/auto",
+            "/command", "/commands", "/version", "/status", "/doctor",
+            "/diff", "/review", "/commit", "/test", "/plan", "/init",
+            "/context", "/compact", "/btw", "/skills", "/remember",
+            "/forget", "/memory", "/chats", "/load", "/copy", "/clear",
+            "/save", "/update", "/cancel", "/exit",
+        ]
+        def _completer(text, state):
+            if text.startswith("@"):
+                prefix = text[1:]
+                parent = _AcePath(prefix).parent if "/" in prefix else _AcePath(".")
+                stem = _AcePath(prefix).name if "/" in prefix else prefix
+                try:
+                    hits = [
+                        f"@{str((parent / e.name) if str(parent) != '.' else e.name)}{'/' if e.is_dir() else ''}"
+                        for e in parent.iterdir()
+                        if e.name.startswith(stem)
+                    ]
+                except Exception:
+                    hits = []
+            else:
+                hits = [c for c in cmds if c.startswith(text)]
+            return hits[state] if state < len(hits) else None
+        readline.set_completer_delims(" \t\n;")
+        readline.set_completer(_completer)
+        readline.parse_and_bind("tab: complete")
+    except Exception:
+        pass
+
+def _ace_handle_extra_cmd(raw_cmd: str) -> bool:
+    """Handle /version, /commit, and /test. Returns True if handled."""
+    stripped = raw_cmd.strip()
+    low = stripped.lower()
+
+    if low == "/version":
+        tier = globals().get("_ACE_ACTIVE_TIER_LABEL", "120B")
+        rules = _ace_find_project_rules()
+        print(f"ACE AI v{_ace_get_version()} | Active tier: ACE {tier}")
+        print(f"Project rules: {rules if rules else 'none found'}")
+        return True
+
+    if low == "/commit":
+        diff = _ace_sp.run(["git", "diff", "--staged", "--stat"], capture_output=True, text=True).stdout.strip()
+        if not diff:
+            print("No staged changes. Run `git add <files>` first.")
+            return True
+        print(diff)
+        first_line = _ace_sp.run(["git", "diff", "--staged", "--name-only"], capture_output=True, text=True).stdout.splitlines()
+        hint = first_line[0] if first_line else "files"
+        suggested = f"chore: update {hint}" if len(first_line) == 1 else f"chore: update {len(first_line)} files"
+        msg = input(f"Commit message [{suggested}] (or 'n' to cancel): ").strip()
+        if msg.lower() in ("n", "no", "cancel"):
+            print("Commit cancelled.")
+            return True
+        final_msg = msg or suggested
+        r = _ace_sp.run(["git", "commit", "-m", final_msg], capture_output=True, text=True)
+        print((r.stdout or r.stderr).strip())
+        return True
+
+    if low.startswith("/test"):
+        test_cmd = stripped[5:].strip() or "python3 -m pytest"
+        print(f"Running: {test_cmd}")
+        r = _ace_sp.run(test_cmd, shell=True, capture_output=True, text=True)
+        out = (r.stdout + "\n" + r.stderr).strip()
+        if r.returncode == 0:
+            print("✓ Tests passed.")
+            if out:
+                print(out[-600:])
+        else:
+            print(f"✗ Command exited with code {r.returncode}:")
+            print(out[-1500:])
+            print("Tip: copy the error or ask ACE directly to analyze the failure.")
+        return True
+
+    return False
+# === END ACE v60.19 Upgrade Helpers ===
+
 def main():
+    _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:
         _st_key = globals().get("api_key") or (load_ace_api_key() if "load_ace_api_key" in globals() else "")
         raise SystemExit(run_ace_selftest(_st_key, _ACE_RELAY_URL, _ACE_EDITION))
@@ -3708,6 +3857,8 @@ def main():
             if not cmd.startswith("/") and "@" in cmd:
                 cmd = _ace_expand_at_files(cmd)
             # === END ACE Claude-Code Commands ===
+            if _ace_handle_extra_cmd(cmd):
+                continue
             if cmd in ("/350b", "/500b", "/850b"):
                 _t_cfg = {"/350b": ("350B", "medium"), "/500b": ("500B", "high"), "/850b": ("850B", "high")}
                 _t_name, _t_eff = _t_cfg[cmd]
