@@ -1,4 +1,4 @@
 {
-  "version": "60.17",
-  "notes": "Mapped /350b, /500b, and /850b to Groq GPT-OSS reasoning_effort tiers (medium/high) with no extra API keys."
+  "version": "60.18",
+  "notes": "Show active tier (120B/350B/500B/850B/20B) in token stats footer and thinking status line."
 }

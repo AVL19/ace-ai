@@ -1434,7 +1434,7 @@ def _run_agent_turn_inner(history, headless=False):
                 print(f"{ORANGE}{BOLD}{ace_label}{RESET}\n{content}\n")
                 if total_tokens:
                     tps = total_tokens / total_time
-                    print(f"{DIM}[{total_tokens} tokens @ {tps:.1f} tok/s | {used_tier}]{RESET}\n")
+                    print(f"{DIM}[{total_tokens} tokens @ {tps:.1f} tok/s | {globals().get("_ACE_ACTIVE_TIER_LABEL", "120B")}]{RESET}\n")
             compact_old_tool_outputs(history)
             return
 
@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.17"
+ACE_VERSION = "60.18"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -2028,6 +2028,7 @@ _ACE_SELECTED_TIER_MODEL = ""
 _ACE_QUICK_MODEL = __import__("os").environ.get("ACE_QUICK_MODEL", "").strip() or _ACE_20B_BACKUP
 _ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 _ACE_FORCE_20B = False
+_ACE_ACTIVE_TIER_LABEL = "120B"
 _ACE_AUTO_QUICK = True
 _ACE_PLAN_MODE = False
 _ACE_EFFORT = "auto"
