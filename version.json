@@ -1,4 +1,4 @@
 {
-  "version": "60.11",
-  "notes": "Removed 1T/2T model slot; kept /120b, /350b, /500b, /850b, and /20b."
+  "version": "60.13",
+  "notes": "Unified ACE AI persona across 350B/500B/850B and hid provider/model names when switching."
 }

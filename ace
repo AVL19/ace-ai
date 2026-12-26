@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.11"
+ACE_VERSION = "60.13"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -3565,7 +3565,7 @@ def main():
                 continue
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
-                print("✓ Switched to 20B. Type /120b to switch back.")
+                print("✓ Switched to ACE 20B. Type /120b to switch back.")
                 continue
             if cmd == "/resume":
                 if "messages" in locals() and isinstance(messages, list):
