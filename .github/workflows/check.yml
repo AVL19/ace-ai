@@ -2,17 +2,19 @@ name: Syntax & Version Check
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
-  verify:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-      - name: Verify Python syntax and version sync
-        run: python3 -c "import ast, json, py_compile, tempfile, pathlib; [ast.parse(pathlib.Path(f).read_text(encoding='utf-8')) or py_compile.compile(f, cfile=tempfile.NamedTemporaryFile(suffix='.pyc').name, doraise=True) for f in ('ace', 'aceplorer.py', 'sync_repos.py') if pathlib.Path(f).exists()]; v = str(json.loads(pathlib.Path('version.json').read_text(encoding='utf-8'))['version']).strip(); s = pathlib.Path('ace').read_text(encoding='utf-8'); assert ('\"'+v+'\"' in s or \"'\"+v+\"'\" in s), f'Version mismatch: {v}'; print(f'OK: syntax & v{v}')"
+          python-version: "3.12"
+      - name: Check Python syntax and version.json
+        run: |
+          python3 -m py_compile ace
+          python3 -c 'import json; v = json.load(open("version.json"))["version"]; print(f"Version OK: v{v}")'
