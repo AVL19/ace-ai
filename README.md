@@ -1,5 +1,8 @@
 # ACE AI + ACEPLORER 60.0 (Full Edition)
 
+> **New! PWA App (No Terminal Setup):** Open [https://avl19.github.io/ace-ai/](https://avl19.github.io/ace-ai/) and click **Install ACE App**, or download the ZIP and double-click `launch-pwa.bat` (Windows) / `launch-pwa.command` (macOS/Linux).
+
+
 Full edition including both the ACE AI terminal CLI and the **ACEPLORER 60.0** built-in browser (~600 MB with Python + Chromium).
 
 ### Step 1: Get Your API Key
