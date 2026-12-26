@@ -116,6 +116,19 @@
   </style>
   <meta name="description" content="ACE AI by AVL19 (AVL1939) — fast, lightweight CLI AI coding assistant and installable PWA web app with Flash, Core, Pro, Max, and Ultra tiers." />
   <meta name="google-site-verification" content="aTAPUJt1tJdD_HeVscG0o6tbAQuFM5SRcxNZs1nMf_s" />
+  <style id="ace-v6022-style">
+.ace-code-wrap { position: relative; margin: 10px 0; border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); background: #0d1117; }
+.ace-code-bar { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; font-size: 11px; color: #94a3b8; background: rgba(255,255,255,0.04); border-bottom: 1px solid rgba(255,255,255,0.08); }
+.ace-copy-btn { background: rgba(99,102,241,0.22); color: #e2e8f0; border: 1px solid rgba(99,102,241,0.45); border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer; }
+.ace-copy-btn:hover { background: rgba(99,102,241,0.4); }
+.ace-code-wrap pre { margin: 0 !important; padding: 12px !important; overflow-x: auto; font-size: 13px; line-height: 1.5; background: transparent !important; }
+.ace-tok-kw { color: #c084fc; font-weight: 600; }
+.ace-tok-str { color: #86efac; }
+.ace-tok-cmt { color: #64748b; font-style: italic; }
+.ace-tok-num { color: #fbbf24; }
+.ace-export-btn { margin-left: 6px; padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(148,163,184,0.3); background: rgba(15,23,42,0.7); color: #e2e8f0; font-size: 12px; cursor: pointer; }
+.ace-export-btn:hover { border-color: #6366f1; }
+</style>
 </head>
 <body>
   <main class="card">
@@ -128,7 +141,7 @@
         </div>
       </div>
       <div class="badges">
-        <span id="verBadge" class="pill ver">v60.21</span>
+        <span id="verBadge" class="pill ver">v60.22</span>
         <span id="osBadge" class="pill">Detecting…</span>
       </div>
     </div>
@@ -191,8 +204,8 @@
           <option value="20b">ACE Flash (20B)</option>
           <option value="low" selected>ACE Core (120B)</option>
           <option value="medium">ACE Pro (350B)</option>
-          <option value="high">ACE Max (500B)</option>
-          <option value="high">ACE Ultra (850B)</option>
+          <option value="max">ACE Max (500B)</option>
+          <option value="ultra">ACE Ultra (850B)</option>
         </select>
       </div>
       <div id="chatLog" class="chat-log">
@@ -392,5 +405,119 @@
       }
     });
   </script>
+  <script id="ace-v6022-script">
+(() => {
+  const STORE_KEY = "ace_pwa_chat_history_v6022";
+  const TIER_KEY = "ace_pwa_tier_v6022";
+
+  // 1. Keep max/ultra distinct in UI while staying compatible with ace-relay (high)
+  const origFetch = window.fetch;
+  window.fetch = function(input, init) {
+    if (init && typeof init.body === "string" && (init.body.includes('"max"') || init.body.includes('"ultra"'))) {
+      try {
+        const obj = JSON.parse(init.body);
+        for (const k of ["tier", "reasoning", "reasoning_effort", "effort"]) {
+          if (obj[k] === "max" || obj[k] === "ultra") {
+            obj.tier_label = obj[k];
+            obj[k] = "high";
+          }
+        }
+        init = Object.assign({}, init, { body: JSON.stringify(obj) });
+      } catch (_) {}
+    }
+    return origFetch.call(this, input, init);
+  };
+
+  const tierSel = document.getElementById("tierSel");
+  if (tierSel) {
+    const savedTier = localStorage.getItem(TIER_KEY);
+    if (savedTier && [...tierSel.options].some(o => o.value === savedTier)) tierSel.value = savedTier;
+    tierSel.addEventListener("change", () => localStorage.setItem(TIER_KEY, tierSel.value));
+  }
+
+  // 2. Offline syntax highlighting + one-click Copy button on code blocks
+  const esc = s => s.replace(/&/g,"&").replace(/</g,"<").replace(/>/g,">");
+  function highlightCode(raw) {
+    let html = esc(raw);
+    html = html.replace(/(\/\/.*$|#.*$)/gm, '<span class="ace-tok-cmt">$1</span>');
+    html = html.replace(/("([^"\\]|\\.)*"|'([^'\\]|\\.)*')/g, '<span class="ace-tok-str">$1</span>');
+    html = html.replace(/\b(def|class|return|import|from|async|await|const|let|var|function|if|else|elif|for|while|try|except|catch|true|false|null|None|SELECT|FROM|WHERE)\b/g, '<span class="ace-tok-kw">$1</span>');
+    html = html.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="ace-tok-num">$1</span>');
+    return html;
+  }
+
+  function enhanceCodeBlocks(root) {
+    root.querySelectorAll("pre").forEach(pre => {
+      if (pre.dataset.aceEnhanced) return;
+      pre.dataset.aceEnhanced = "1";
+      const code = pre.querySelector("code") || pre;
+      const raw = code.textContent || "";
+      const langMatch = (code.className || "").match(/language-([\w+-]+)/);
+      const lang = langMatch ? langMatch[1] : "code";
+      const wrap = document.createElement("div");
+      wrap.className = "ace-code-wrap";
+      const bar = document.createElement("div");
+      bar.className = "ace-code-bar";
+      bar.innerHTML = `<span>${esc(lang)}</span>`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ace-copy-btn";
+      btn.textContent = "Copy";
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(raw);
+          btn.textContent = "Copied!";
+          setTimeout(() => (btn.textContent = "Copy"), 1400);
+        } catch (_) {}
+      };
+      bar.appendChild(btn);
+      code.innerHTML = highlightCode(raw);
+      pre.parentNode.insertBefore(wrap, pre);
+      wrap.appendChild(bar);
+      wrap.appendChild(pre);
+    });
+  }
+
+  // 3. Persistent Chat History (localStorage) + Export Markdown button
+  const chatBox = document.querySelector("#chatLog, #chatMessages, #messages, #chatBox, .chat-log, .messages");
+  if (chatBox) {
+    const saved = localStorage.getItem(STORE_KEY);
+    if (saved && !chatBox.innerHTML.trim()) {
+      chatBox.innerHTML = saved;
+      enhanceCodeBlocks(chatBox);
+    }
+    const obs = new MutationObserver(() => {
+      enhanceCodeBlocks(chatBox);
+      try { localStorage.setItem(STORE_KEY, chatBox.innerHTML); } catch (_) {}
+    });
+    obs.observe(chatBox, { childList: true, subtree: true });
+
+    // Attach Export .md button next to Clear button & wipe storage on Clear
+    const clearBtn = [...document.querySelectorAll("button")].find(b => b.textContent.trim().toLowerCase() === "clear");
+    if (clearBtn && !document.getElementById("aceExportMdBtn")) {
+      clearBtn.addEventListener("click", () => localStorage.removeItem(STORE_KEY));
+      const expBtn = document.createElement("button");
+      expBtn.id = "aceExportMdBtn";
+      expBtn.type = "button";
+      expBtn.className = "ace-export-btn";
+      expBtn.textContent = "Export .md";
+      expBtn.onclick = () => {
+        const lines = ["# ACE AI Chat Export (" + new Date().toISOString().slice(0, 10) + ")", ""];
+        [...chatBox.children].forEach(el => {
+          const txt = (el.innerText || "").trim();
+          if (txt) lines.push(txt, "", "---", "");
+        });
+        const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "ace-chat-" + new Date().toISOString().slice(0, 10) + ".md";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      };
+      clearBtn.insertAdjacentElement("afterend", expBtn);
+    }
+  }
+})();
+</script>
 </body>
 </html>

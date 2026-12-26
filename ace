@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.21"
+ACE_VERSION = "60.22"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1972,6 +1972,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
     print("  /20b Flash | /120b Core | /350b Pro | /500b Max | /850b Ultra")
+    print("  /plan | /build | /memory | /diff | /review | /commit | /spec | /sessions | /mcp")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
     print("  /export [file] | /apply <f> | /alias  Export chat, diff apply & templates")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
@@ -3742,6 +3743,348 @@ def _ace_handle_v6020_cmd(raw_cmd: str) -> bool:
     return False
 # === END ACE v60.20 Companion Helpers ===
 
+
+# === ACE v60.22 WORKFLOW EXTENSIONS ===
+_ACE_V6022_INSTALLED = True
+_ACE_V6022_STATE = {
+    "mode": "build",          # "plan" (read-only) | "build"
+    "resumed_context": "",
+    "session_turns": [],
+}
+
+
+def _ace_v6022_dirs():
+    import pathlib as _pl
+    base = _pl.Path.home() / ".ace"
+    mem = base / "memory"
+    sess = base / "sessions"
+    mem.mkdir(parents=True, exist_ok=True)
+    sess.mkdir(parents=True, exist_ok=True)
+    return base, mem, sess
+
+
+def _ace_v6022_proj_mem_file():
+    import hashlib as _hl, os as _os
+    _, mem, _ = _ace_v6022_dirs()
+    key = _hl.sha256(_os.getcwd().encode("utf-8")).hexdigest()[:12]
+    return mem / f"proj-{key}.md", mem / "global.md"
+
+
+def _ace_v6022_read_memory():
+    proj_f, glob_f = _ace_v6022_proj_mem_file()
+    chunks = []
+    for label, fp in (("Global", glob_f), ("Project", proj_f)):
+        if fp.is_file():
+            txt = fp.read_text(encoding="utf-8").strip()
+            if txt:
+                chunks.append(f"[{label} Memory]\n{txt}")
+    return "\n\n".join(chunks)
+
+
+def _ace_v6022_git_diff(max_chars=12000):
+    import subprocess as _sp
+    staged = _sp.run(["git", "diff", "--staged"], capture_output=True, text=True)
+    if staged.returncode != 0:
+        return None, "Not inside a git repository."
+    diff = staged.stdout.strip()
+    scope = "staged"
+    if not diff:
+        unstaged = _sp.run(["git", "diff"], capture_output=True, text=True)
+        diff = unstaged.stdout.strip()
+        scope = "unstaged"
+    if not diff:
+        return "", "Working tree has no staged or unstaged diff."
+    if len(diff) > max_chars:
+        diff = diff[:max_chars] + "\n... [diff truncated]"
+    return diff, scope
+
+
+def _ace_v6022_find_specs():
+    import pathlib as _pl
+    cwd = _pl.Path.cwd()
+    found = []
+    for name in ("ACE.md", "CLAUDE.md"):
+        p = cwd / name
+        if p.is_file():
+            found.append(p)
+    specs_dir = cwd / "docs" / "specs"
+    if specs_dir.is_dir():
+        for p in sorted(specs_dir.rglob("*")):
+            if p.is_file() and p.suffix.lower() in (".md", ".txt", ".yaml", ".yml", ".json", ".proto"):
+                found.append(p)
+    return found
+
+
+def _ace_v6022_save_session(name="latest"):
+    import datetime as _dt, json as _js, os as _os
+    _, _, sess = _ace_v6022_dirs()
+    safe = "".join(c for c in name if c.isalnum() or c in ("-", "_")) or "latest"
+    fp = sess / f"{safe}.json"
+    payload = {
+        "name": safe,
+        "cwd": _os.getcwd(),
+        "saved_at": _dt.datetime.now().isoformat(timespec="seconds"),
+        "mode": _ACE_V6022_STATE["mode"],
+        "tier": globals().get("_ACE_ACTIVE_TIER_LABEL", "Core"),
+        "turns": _ACE_V6022_STATE["session_turns"][-30:],
+    }
+    fp.write_text(_js.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return fp
+
+
+def _ace_v6022_load_session(name="latest"):
+    import json as _js
+    _, _, sess = _ace_v6022_dirs()
+    safe = "".join(c for c in name if c.isalnum() or c in ("-", "_")) or "latest"
+    fp = sess / f"{safe}.json"
+    if not fp.is_file():
+        return None, f"Session '{safe}' not found in {sess}"
+    data = _js.loads(fp.read_text(encoding="utf-8"))
+    turns = data.get("turns", [])
+    _ACE_V6022_STATE["session_turns"] = turns
+    _ACE_V6022_STATE["mode"] = data.get("mode", "build")
+    lines = [f"- [{t.get('time','')}] ({t.get('tier','Core')}): {t.get('prompt','')}" for t in turns[-8:]]
+    _ACE_V6022_STATE["resumed_context"] = "\n".join(lines)
+    return data, None
+
+
+def _ace_v6022_handle_cli_flags():
+    import json as _js, os as _os, subprocess as _sp, sys as _sys
+    argv = _sys.argv[1:]
+
+    # --resume [name]
+    if "--resume" in argv:
+        idx = argv.index("--resume")
+        sess_name = "latest"
+        del argv[idx]
+        if idx < len(argv) and not argv[idx].startswith("-"):
+            sess_name = argv.pop(idx)
+        _sys.argv = [_sys.argv[0], *argv]
+        data, err = _ace_v6022_load_session(sess_name)
+        if err:
+            print(f"! {err}")
+        else:
+            print(f"✓ Resumed session '{data['name']}' ({len(data.get('turns', []))} turns, mode={data.get('mode','build')})")
+
+    # --json headless structured output
+    if "--json" in _sys.argv[1:]:
+        fwd = [a for a in _sys.argv[1:] if a != "--json"]
+        if "--raw" not in fwd:
+            fwd.insert(0, "--raw")
+        proc = _sp.run(
+            [_sys.executable, _os.path.realpath(__file__), *fwd],
+            capture_output=True,
+            text=True,
+        )
+        out = {
+            "ok": proc.returncode == 0,
+            "version": "60.22",
+            "tier": globals().get("_ACE_ACTIVE_TIER_LABEL", "Core"),
+            "mode": _ACE_V6022_STATE["mode"],
+            "response": proc.stdout.strip(),
+            "stderr": proc.stderr.strip(),
+            "exit_code": proc.returncode,
+        }
+        print(_js.dumps(out, indent=2))
+        _sys.exit(proc.returncode)
+    return False
+
+
+def _ace_v6022_dispatch(raw_inp):
+    """Returns (handled_locally: bool, transformed_prompt: str)."""
+    import datetime as _dt, importlib.util as _iu, json as _js, pathlib as _pl, subprocess as _sp
+    s = (raw_inp or "").strip()
+    if not s:
+        return False, raw_inp
+    low = s.lower()
+
+    # 1. Plan vs Build Mode
+    if low == "/plan":
+        _ACE_V6022_STATE["mode"] = "plan"
+        print("✓ Switched to PLAN mode (read-only planning; /apply blocked until /build)")
+        return True, raw_inp
+    if low == "/build":
+        _ACE_V6022_STATE["mode"] = "build"
+        print("✓ Switched to BUILD mode (edits & /apply enabled)")
+        return True, raw_inp
+    if low.startswith("/apply") and _ACE_V6022_STATE["mode"] == "plan":
+        print("! Blocked by PLAN mode (read-only). Run /build first to allow file edits.")
+        return True, raw_inp
+
+    # 2. Auto-Memory (/memory [list|add <note>|global <note>|clear])
+    if low == "/memory" or low.startswith("/memory "):
+        parts = s.split(maxsplit=2)
+        sub = parts[1].lower() if len(parts) > 1 else "list"
+        proj_f, glob_f = _ace_v6022_proj_mem_file()
+        if sub == "list":
+            mem = _ace_v6022_read_memory()
+            print(mem if mem else "• No saved memories yet. Use `/memory add <note>` or `/memory global <note>`.")
+        elif sub in ("add", "global") and len(parts) >= 3:
+            target = glob_f if sub == "global" else proj_f
+            with target.open("a", encoding="utf-8") as f:
+                f.write(f"- {parts[2].strip()}\n")
+            print(f"✓ Saved to {sub} memory ({target})")
+        elif sub == "clear":
+            if proj_f.is_file():
+                proj_f.unlink()
+            print("✓ Cleared project memory.")
+        else:
+            print("Usage: /memory [list | add <note> | global <note> | clear]")
+        return True, raw_inp
+
+    # 3. Git-Native Shortcuts (/diff, /review, /commit)
+    if low == "/diff":
+        diff, info = _ace_v6022_git_diff(max_chars=8000)
+        if diff is None or not diff:
+            print(f"• {info}")
+        else:
+            stat = _sp.run(["git", "diff", "--stat"] + (["--staged"] if info == "staged" else []), capture_output=True, text=True)
+            print(f"=== git diff ({info}) ===\n{stat.stdout.strip()}\n\n{diff[:3000]}")
+        return True, raw_inp
+    if low == "/review" or low.startswith("/review "):
+        diff, info = _ace_v6022_git_diff()
+        if diff is None or not diff:
+            print(f"• {info}")
+            return True, raw_inp
+        focus = s[7:].strip() or "bugs, edge cases, security issues, and regressions"
+        prompt = (
+            f"Review this {info} git diff focusing on {focus}. "
+            f"Be concise, list concrete findings by file/line, and suggest minimal fixes:\n\n```diff\n{diff}\n```"
+        )
+        return False, prompt
+    if low == "/commit":
+        diff, info = _ace_v6022_git_diff()
+        if diff is None or not diff:
+            print(f"• {info}")
+            return True, raw_inp
+        prompt = (
+            f"Write a crisp Conventional Commit message (subject <=72 chars + up to 3 concise body bullets) "
+            f"for this {info} git diff:\n\n```diff\n{diff}\n```"
+        )
+        return False, prompt
+
+    # 4. Spec-First Command (/spec [name] [instruction])
+    if low == "/spec" or low.startswith("/spec "):
+        specs = _ace_v6022_find_specs()
+        arg = s[5:].strip()
+        if not arg:
+            if not specs:
+                print("• No ACE.md, CLAUDE.md, or docs/specs/* files found in this directory.")
+            else:
+                print("Detected spec/context files:")
+                for p in specs:
+                    print(f"  - {p.relative_to(_pl.Path.cwd())}")
+                print("Usage: /spec <filename-or-keyword> [optional question or validation task]")
+            return True, raw_inp
+        parts = arg.split(maxsplit=1)
+        needle = parts[0].lower()
+        task = parts[1] if len(parts) > 1 else "Summarize key requirements and propose a concrete implementation checklist."
+        matched = [p for p in specs if needle in str(p).lower()]
+        if not matched:
+            cand = _pl.Path(parts[0])
+            if cand.is_file():
+                matched = [cand]
+        if not matched:
+            print(f"• No spec matching '{parts[0]}'. Run /spec to list detected files.")
+            return True, raw_inp
+        chunks = []
+        for p in matched[:3]:
+            txt = p.read_text(encoding="utf-8", errors="ignore")[:8000]
+            chunks.append(f"### {p.name}\n{txt}")
+        print(f"✓ Loaded spec context: {', '.join(p.name for p in matched[:3])}")
+        prompt = f"Use the following specification(s) as the source of truth.\n\n{chr(10).join(chunks)}\n\nTask: {task}"
+        return False, prompt
+
+    # 5. Session Resume & Management (/sessions [list|save <name>|load <name>])
+    if low == "/sessions" or low.startswith("/sessions "):
+        _, _, sess = _ace_v6022_dirs()
+        parts = s.split(maxsplit=2)
+        sub = parts[1].lower() if len(parts) > 1 else "list"
+        if sub == "list":
+            files = sorted(sess.glob("*.json"))
+            if not files:
+                print("• No saved sessions yet. Use `/sessions save <name>`.")
+            else:
+                for f in files:
+                    try:
+                        d = _js.loads(f.read_text(encoding="utf-8"))
+                        print(f"  - {f.stem:18s} | {len(d.get('turns',[])):2d} turns | {d.get('saved_at','')}")
+                    except Exception:
+                        print(f"  - {f.stem}")
+        elif sub == "save":
+            name = parts[2] if len(parts) > 2 else "latest"
+            fp = _ace_v6022_save_session(name)
+            print(f"✓ Saved session to {fp}")
+        elif sub == "load" and len(parts) > 2:
+            data, err = _ace_v6022_load_session(parts[2])
+            print(f"! {err}" if err else f"✓ Loaded session '{data['name']}' ({len(data.get('turns', []))} turns)")
+        else:
+            print("Usage: /sessions [list | save <name> | load <name>]")
+        return True, raw_inp
+
+    # 6. Opt-in Lightweight MCP Client (/mcp [init|list|tools <srv>|call <srv> <tool> [json]])
+    if low == "/mcp" or low.startswith("/mcp "):
+        mcp_path = _pl.Path(__file__).resolve().parent / "ace_mcp.py"
+        if not mcp_path.is_file():
+            print("• MCP client is optional and ships in full AVL19/ace-ai (ace_mcp.py) to keep ace-lite under 0.1 MB.")
+            return True, raw_inp
+        spec = _iu.spec_from_file_location("ace_mcp", str(mcp_path))
+        mod = _iu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        parts = s.split(maxsplit=4)
+        sub = parts[1].lower() if len(parts) > 1 else "list"
+        try:
+            if sub == "init":
+                fp, created = mod.init_sample_config()
+                print(f"✓ {'Created' if created else 'Config already exists at'} {fp}")
+            elif sub == "list":
+                srvs = mod.load_config()
+                if not srvs:
+                    print("• No MCP servers configured in ~/.ace/mcp.json. Run `/mcp init` to create a template.")
+                else:
+                    for k, v in srvs.items():
+                        print(f"  - {k}: {v.get('command')} {' '.join(v.get('args', []))}")
+            elif sub == "tools" and len(parts) >= 3:
+                proto, tools = mod.list_tools(parts[2])
+                print(f"✓ {parts[2]} (MCP {proto}) — {len(tools)} tool(s):")
+                for t in tools:
+                    print(f"  - {t.get('name')}: {(t.get('description') or '')[:90]}")
+            elif sub == "call" and len(parts) >= 4:
+                args_obj = _js.loads(parts[4]) if len(parts) >= 5 else {}
+                res = mod.call_tool(parts[2], parts[3], args_obj)
+                print(_js.dumps(res, indent=2))
+            else:
+                print("Usage: /mcp [init | list | tools <server> | call <server> <tool> [json_args]]")
+        except Exception as e:
+            print(f"! MCP error: {e}")
+        return True, raw_inp
+
+    # 7. Auto-record normal prompts + apply Plan mode / Memory / Resumed context
+    if not s.startswith("/"):
+        _ACE_V6022_STATE["session_turns"].append({
+            "time": _dt.datetime.now().strftime("%H:%M:%S"),
+            "tier": globals().get("_ACE_ACTIVE_TIER_LABEL", "Core"),
+            "prompt": s[:500],
+        })
+        try:
+            _ace_v6022_save_session("latest")
+        except Exception:
+            pass
+
+        prefixes = []
+        if _ACE_V6022_STATE["mode"] == "plan":
+            prefixes.append("[PLAN MODE — READ ONLY: Output a concise numbered implementation plan listing files to touch and risks. Do NOT modify files or run destructive shell commands.]")
+        mem = _ace_v6022_read_memory()
+        if mem:
+            prefixes.append(f"[ACE Persistent Memory]\n{mem[:2000]}")
+        if _ACE_V6022_STATE["resumed_context"]:
+            prefixes.append(f"[Resumed Session Context]\n{_ACE_V6022_STATE['resumed_context']}")
+            _ACE_V6022_STATE["resumed_context"] = ""
+        if prefixes:
+            return False, "\n\n".join(prefixes) + "\n\nUser request:\n" + raw_inp
+
+    return False, raw_inp
+# === END ACE v60.22 WORKFLOW EXTENSIONS ===
 def main():
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:

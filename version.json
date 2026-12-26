@@ -1,4 +1,4 @@
 {
-  "version": "60.21",
-  "notes": "Added ACE tier display names: Flash (20B), Core (120B), Pro (350B), Max (500B), and Ultra (850B) with slash aliases and updated PWA dropdown."
+  "version": "60.22",
+  "notes": "v60.22: Plan/Build mode, persistent auto-memory, git shortcuts (/diff /review /commit), --json headless output, /spec loader, session resume, opt-in dual-era MCP client, and PWA syntax-copy + history persistence + Export .md."
 }

@@ -1,4 +1,4 @@
-const CACHE = "ace-ai-pwa-v5";
+const CACHE = "ace-ai-pwa-v6";
 const ASSETS = ["./", "./index.html", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (e) => {
