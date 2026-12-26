@@ -1971,7 +1971,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print("  --- Setup & Models ---")
     print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
-    print("  /1t | /120b | /20b Switch between 1T, 120B, or fast/cheap 20B")
+    print("  /120b | /350b | /500b | /850b | /20b  Select model tier (set ACE_MODEL_* env)")
     print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
     print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
     print(browser_line)
@@ -2021,6 +2021,10 @@ _ACE_EDITION = "full"
 _ACE_120B_MODEL = "openai/gpt-oss-120b"
 _ACE_1T_MODEL = "minimaxai/minimax-m2.7"
 _ACE_20B_BACKUP = "openai/gpt-oss-20b"
+_ACE_350B_MODEL = __import__("os").environ.get("ACE_MODEL_350B", "").strip()
+_ACE_500B_MODEL = __import__("os").environ.get("ACE_MODEL_500B", "").strip()
+_ACE_850B_MODEL = __import__("os").environ.get("ACE_MODEL_850B", "").strip()
+_ACE_SELECTED_TIER_MODEL = ""
 _ACE_QUICK_MODEL = __import__("os").environ.get("ACE_QUICK_MODEL", "").strip() or _ACE_20B_BACKUP
 _ACE_RELAY_URL = "https://ace-relay.lokhande-aryansh.workers.dev/v1/chat/completions"
 _ACE_FORCE_20B = False
@@ -2064,6 +2068,12 @@ def _ace_save_cooldowns():
 def _ace_short_label(model_id):
     if model_id == _ACE_20B_BACKUP:
         return "20B"
+    if _ACE_350B_MODEL and model_id == _ACE_350B_MODEL:
+        return "350B"
+    if _ACE_500B_MODEL and model_id == _ACE_500B_MODEL:
+        return "500B"
+    if _ACE_850B_MODEL and model_id == _ACE_850B_MODEL:
+        return "850B"
     if _ACE_1T_MODEL and model_id == _ACE_1T_MODEL:
         return "1T"
     if model_id == _ACE_120B_MODEL or "120b" in str(model_id).lower():
@@ -2865,7 +2875,8 @@ def _ace_install_20b_router():
                 if cand and cand not in ordered:
                     ordered.append(cand)
         else:
-            ordered = [req_model]
+            sel_m = globals().get("_ACE_SELECTED_TIER_MODEL") or ""
+            ordered = [sel_m, req_model] if sel_m else [req_model]
             for cand in (_ACE_120B_MODEL, _ACE_1T_MODEL, _ACE_20B_BACKUP):
                 if cand and cand not in ordered:
                     ordered.append(cand)
@@ -2965,6 +2976,11 @@ def _ace_install_20b_router():
                         elif nxt:
                             print(f"\n⚡ {_ace_short_label(model)} busy (TPM) — trying {_ace_short_label(nxt)}...")
                             announced_switch = True
+                    continue
+                if err.code in (400, 404) and model != _ACE_20B_BACKUP:
+                    _ACE_TIER_COOLDOWN[model] = time.time() + 600.0
+                    _ace_save_cooldowns()
+                    print(f"\n⚡ {_ace_short_label(model)} unavailable (HTTP {err.code}) — falling back to 20B...")
                     continue
                 if model == _ACE_20B_BACKUP and err.code in (400, 404):
                     print(
@@ -3294,6 +3310,9 @@ def _ace_ver_tuple(v: str):
     return tuple(nums) if nums else (0,)
 
 def main():
+    if "--selftest" in sys.argv[1:]:
+        _st_key = globals().get("api_key") or (load_ace_api_key() if "load_ace_api_key" in globals() else "")
+        raise SystemExit(run_ace_selftest(_st_key, _ACE_RELAY_URL, _ACE_EDITION))
     _ace_install_20b_router()
     api_key = globals().get("api_key") or load_ace_api_key()
     check_for_updates(silent=True)
@@ -3392,8 +3411,6 @@ def main():
 
     try:
         enable_vt100()
-        if "--selftest" in sys.argv[1:]:
-            raise SystemExit(run_ace_selftest(api_key, _ACE_RELAY_URL, _ACE_EDITION))
         _oneshot_prompt = build_oneshot_input(sys.argv[1:])
         while True:
             try:
@@ -3534,6 +3551,16 @@ def main():
             if not cmd.startswith("/") and "@" in cmd:
                 cmd = _ace_expand_at_files(cmd)
             # === END ACE Claude-Code Commands ===
+            if cmd in ("/350b", "/500b", "/850b"):
+                _tier_map = {"/350b": ("350B", _ACE_350B_MODEL, "ACE_MODEL_350B"), "/500b": ("500B", _ACE_500B_MODEL, "ACE_MODEL_500B"), "/850b": ("850B", _ACE_850B_MODEL, "ACE_MODEL_850B")}
+                _t_label, _t_model, _t_env = _tier_map[cmd]
+                if _t_model:
+                    globals()["_ACE_FORCE_20B"] = False
+                    globals()["_ACE_SELECTED_TIER_MODEL"] = _t_model
+                    print(f"✓ Selected {_t_label} ({_t_model}). Falls back to 20B if busy/404.")
+                else:
+                    print(f"{_t_label} slot is not mapped yet (Groq does not host a standard {_t_label} model). Keeping 120B active — set {_t_env}=<model_id> to map one.")
+                continue
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
                 print("✓ Switched to 20B (openai/gpt-oss-20b). Type /120b or /1t to switch back.")
