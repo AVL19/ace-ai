@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.22"
+ACE_VERSION = "60.23"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -4085,6 +4085,96 @@ def _ace_v6022_dispatch(raw_inp):
 
     return False, raw_inp
 # === END ACE v60.22 WORKFLOW EXTENSIONS ===
+
+# === ACE v60.23 AUTO-SWAP MODEL ROTATION ===
+import time as _ace_time
+
+_ACE_ROTATION_CHAIN = [
+    ("Core", "low"),
+    ("Pro", "medium"),
+    ("Max", "high"),
+    ("Ultra", "high"),
+    ("Flash", "20b"),
+]
+_ACE_MODEL_COOLDOWNS = {}      # tier_label -> unix_timestamp when available again
+_ACE_DEFAULT_COOLDOWN_S = 60   # seconds to skip a rate-limited tier
+
+
+def _ace_mark_cooldown(tier_label, seconds=_ACE_DEFAULT_COOLDOWN_S):
+    _ACE_MODEL_COOLDOWNS[tier_label] = _ace_time.time() + max(5, int(seconds))
+
+
+def _ace_available_tiers():
+    now = _ace_time.time()
+    ready = [(lbl, val) for lbl, val in _ACE_ROTATION_CHAIN if _ACE_MODEL_COOLDOWNS.get(lbl, 0) <= now]
+    if ready:
+        return ready
+    # All tiers cooling down: pick the one whose cooldown expires soonest
+    soonest = min(_ACE_ROTATION_CHAIN, key=lambda item: _ACE_MODEL_COOLDOWNS.get(item[0], 0))
+    return [soonest]
+
+
+def _ace_next_tier(current_label=None):
+    ready = _ace_available_tiers()
+    if current_label is None:
+        current_label = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
+    labels = [lbl for lbl, _ in ready]
+    if current_label in labels:
+        idx = (labels.index(current_label) + 1) % len(ready)
+        return ready[idx]
+    return ready[0]
+
+
+def _ace_swap_tier_on_limit(err_msg="", cooldown_s=_ACE_DEFAULT_COOLDOWN_S):
+    cur = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
+    _ace_mark_cooldown(cur, cooldown_s)
+    nxt_label, nxt_val = _ace_next_tier(cur)
+    globals()["_ACE_ACTIVE_TIER_LABEL"] = nxt_label
+    globals()["_ACE_ACTIVE_TIER_VALUE"] = nxt_val
+    note = f" ({str(err_msg)[:80]})" if err_msg else ""
+    print(f"! {cur} hit limit{note} — auto-swapping to {nxt_label} ({nxt_val})")
+    return nxt_label, nxt_val
+
+
+def _ace_call_with_autoswap(call_fn, max_rotations=None):
+    """Run call_fn(tier_label, tier_value); rotate tiers automatically on 429/quota/5xx."""
+    attempts = max_rotations or len(_ACE_ROTATION_CHAIN)
+    last_err = None
+    for _ in range(attempts):
+        lbl = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
+        val = globals().get("_ACE_ACTIVE_TIER_VALUE", "low")
+        try:
+            return call_fn(lbl, val)
+        except Exception as exc:
+            msg = str(exc).lower()
+            retryable = any(k in msg for k in ("429", "rate", "limit", "quota", "cooldown", "503", "502", "timeout", "overloaded"))
+            if not retryable:
+                raise
+            last_err = exc
+            _ace_swap_tier_on_limit(exc)
+    raise last_err if last_err else RuntimeError("All ACE model tiers are currently rate-limited.")
+
+
+def _ace_v6023_dispatch(raw_inp):
+    s = (raw_inp or "").strip().lower()
+    if s == "/rotate" or s == "/swap":
+        cur = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
+        nxt_label, nxt_val = _ace_next_tier(cur)
+        globals()["_ACE_ACTIVE_TIER_LABEL"] = nxt_label
+        globals()["_ACE_ACTIVE_TIER_VALUE"] = nxt_val
+        print(f"✓ Swapped tier: {cur} → {nxt_label} ({nxt_val})")
+        return True
+    if s == "/tiers":
+        now = _ace_time.time()
+        cur = globals().get("_ACE_ACTIVE_TIER_LABEL", "Core")
+        for lbl, val in _ACE_ROTATION_CHAIN:
+            rem = int(max(0, _ACE_MODEL_COOLDOWNS.get(lbl, 0) - now))
+            mark = "← active" if lbl == cur else ""
+            status = f"cooldown {rem}s" if rem > 0 else "ready"
+            print(f"  - {lbl:6s} ({val:6s})  {status:14s} {mark}")
+        return True
+    return False
+# === END ACE v60.23 AUTO-SWAP MODEL ROTATION ===
 def main():
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:

@@ -1,4 +1,4 @@
 {
-  "version": "60.22",
-  "notes": "v60.22: Plan/Build mode, persistent auto-memory, git shortcuts (/diff /review /commit), --json headless output, /spec loader, session resume, opt-in dual-era MCP client, and PWA syntax-copy + history persistence + Export .md."
+  "version": "60.23",
+  "notes": "v60.23: Added cooldown-aware auto-swap model rotation chain with /rotate, /swap, and /tiers status commands."
 }
