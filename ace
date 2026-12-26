@@ -3557,13 +3557,13 @@ def main():
                 if _t_model:
                     globals()["_ACE_FORCE_20B"] = False
                     globals()["_ACE_SELECTED_TIER_MODEL"] = _t_model
-                    print(f"✓ Selected {_t_label} ({_t_model}). Falls back to 20B if busy/404.")
+                    print(f"✓ Selected {_t_label}. Falls back to 20B if busy.")
                 else:
                     print(f"{_t_label} slot is not mapped yet (Groq does not host a standard {_t_label} model). Keeping 120B active — set {_t_env}=<model_id> to map one.")
                 continue
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
-                print("✓ Switched to 20B (openai/gpt-oss-20b). Type /120b or /1t to switch back.")
+                print("✓ Switched to 20B. Type /120b to switch back.")
                 continue
             if cmd == "/resume":
                 if "messages" in locals() and isinstance(messages, list):
