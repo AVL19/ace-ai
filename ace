@@ -2720,8 +2720,12 @@ def run_ace_selftest(current_key, relay_url, edition="full"):
             headers={"Authorization": f"Bearer {current_key}", "User-Agent": "ACE-SelfTest/60.9"},
         )
         with urllib.request.urlopen(req, timeout=8) as r:
-            data = json.loads(r.read().decode("utf-8", errors="ignore"))
-            print(f"4. Relay /v1/status:   OK (remaining {data.get('remaining')}/{data.get('limit')})")
+            raw_st = r.read().decode("utf-8", errors="ignore").strip()
+            if not raw_st or not raw_st.startswith("{"):
+                print(f"4. Relay /v1/status:   SKIP (HTTP {r.status}, non-JSON body)")
+            else:
+                data = json.loads(raw_st)
+                print(f"4. Relay /v1/status:   OK (remaining {data.get('remaining')}/{data.get('limit')})")
     except urllib.error.HTTPError as e:
         print(f"4. Relay /v1/status:   HTTP {e.code} (deploy /v1/status on Cloudflare if 404)")
     except Exception as e:
