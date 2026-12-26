@@ -1612,7 +1612,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.15"
+ACE_VERSION = "60.17"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -1971,7 +1971,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print("  --- Setup & Models ---")
     print("  /key               Set API key (ACE website link, clipboard auto-paste, or /key box)")
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
-    print("  /120b | /350b | /500b | /850b | /20b  Select model tier (set ACE_MODEL_* env)")
+    print("  /120b | /350b | /500b | /850b | /20b  Switch ACE tier")
     print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
     print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
     print(browser_line)
@@ -3587,6 +3587,8 @@ def main():
                 continue
             if cmd in ("/120b",):
                 globals()["_ACE_FORCE_20B"] = False
+                globals()["_ACE_EFFORT"] = "low"
+                globals()["_ACE_ACTIVE_TIER_LABEL"] = "120B"
             # === ACE Claude-Code Commands (v60.9) ===
             if cmd.startswith("!"):
                 _ace_run_bang_shell(cmd[1:])
@@ -3702,18 +3704,18 @@ def main():
                 cmd = _ace_expand_at_files(cmd)
             # === END ACE Claude-Code Commands ===
             if cmd in ("/350b", "/500b", "/850b"):
-                _t_code = cmd[1:].upper()
-                _t_info = _ace_get_provider_info(_t_code)
-                if _t_info.get("key"):
-                    globals()["_ACE_FORCE_20B"] = False
-                    globals()["_ACE_ACTIVE_PROVIDER_TIER"] = _t_code
-                    print(f"✓ Switched to ACE {_t_code}. Type /120b or /20b to switch back.")
-                else:
-                    globals()["_ACE_ACTIVE_PROVIDER_TIER"] = ""
-                    print(f"ACE {_t_code} is not configured yet (set {_t_info['key_env']}). Keeping 120B active.")
+                _t_cfg = {"/350b": ("350B", "medium"), "/500b": ("500B", "high"), "/850b": ("850B", "high")}
+                _t_name, _t_eff = _t_cfg[cmd]
+                globals()["_ACE_FORCE_20B"] = False
+                globals()["_ACE_AUTO_QUICK"] = False
+                globals()["_ACE_EFFORT"] = _t_eff
+                globals()["_ACE_ACTIVE_TIER_LABEL"] = _t_name
+                print(f"✓ Switched to ACE {_t_name}. Type /120b or /20b to switch back.")
                 continue
             if cmd == "/20b":
                 globals()["_ACE_FORCE_20B"] = True
+                globals()["_ACE_EFFORT"] = "low"
+                globals()["_ACE_ACTIVE_TIER_LABEL"] = "20B"
                 print("✓ Switched to ACE 20B. Type /120b to switch back.")
                 continue
             if cmd == "/resume":

@@ -1,4 +1,4 @@
 {
-  "version": "60.15",
-  "notes": "Restored missing _ace_get_provider_info provider router block and updated default 850B model ID."
+  "version": "60.17",
+  "notes": "Mapped /350b, /500b, and /850b to Groq GPT-OSS reasoning_effort tiers (medium/high) with no extra API keys."
 }
