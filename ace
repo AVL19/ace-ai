@@ -1973,6 +1973,7 @@ def print_all_commands(repo_kind: str = None) -> None:
     print(f"  /auto              Toggle auto quick-answer routing ({auto_state})")
     print("  /120b | /350b | /500b | /850b | /20b  Switch ACE tier")
     print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
+    print("  /version | /commit | /test [cmd]       Version, git commit helper & test runner")
     print(f"  /effort <level>    Set reasoning effort: low | medium | high | auto ({effort_state})")
     print(f"  /stream            Toggle live SSE token streaming ({stream_state})")
     print(browser_line)
