@@ -1,4 +1,4 @@
 {
-  "version": "60.13",
-  "notes": "Unified ACE AI persona across 350B/500B/850B and hid provider/model names when switching."
+  "version": "60.14",
+  "notes": "Fixed duplicate/old /350b-/850b handler and mapped tiers to external provider keys with ACE persona."
 }
