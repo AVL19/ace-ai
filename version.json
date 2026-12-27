@@ -1,4 +1,4 @@
 {
-  "version": "60.25",
-  "notes": "v60.25: built-in safety/secret hooks, PLAN write-block, repo map cache, CI smoke tests."
+  "version": "60.26",
+  "notes": "v60.26: /setup, plain-English /help, /status, /safe, /undo, /tidy, /summarize, /resume, /export, and starter templates."
 }

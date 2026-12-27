@@ -710,6 +710,7 @@ def do_fetch_url(url):
 
 
 def do_search_code(pattern, target="."):
+    target = (str(target).strip() if target is not None else "") or "."
     if not IS_WINDOWS:
         try:
             res = subprocess.run(
@@ -1620,7 +1621,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.25"
+ACE_VERSION = "60.26"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -3749,6 +3750,13 @@ def _ace_handle_v6020_cmd(raw_cmd: str) -> bool:
         return True
 
     if low.startswith("/apply"):
+        try:
+            _ap_parts = raw_inp.strip().split(None, 2)
+            if len(_ap_parts) >= 2:
+                _ap_target = _ap_parts[1]
+                _ace_undo_record_file(_ap_target, label="/apply")
+        except Exception:
+            pass
         parts = stripped.split(None, 2)
         if len(parts) < 2:
             print("Usage: /apply <file>  (or /apply <file> <replacement_text>)")
@@ -3952,6 +3960,40 @@ def _ace_v6022_dispatch(raw_inp):
     low = s.lower()
 
     # 1. Plan vs Build Mode
+    if low in ("undo that", "undo last change", "undo last edit"):
+        _ace_handle_undo("")
+        return True, raw_inp
+    if low in ("what can you do", "help me", "/help", "/help simple"):
+        _ace_handle_friendly_help()
+        return True, raw_inp
+    if low in ("show status", "/status"):
+        _ace_handle_status()
+        return True, raw_inp
+    if low == "/setup":
+        _ace_handle_setup()
+        return True, raw_inp
+    if low == "/safe" or low.startswith("/safe "):
+        _ace_handle_safe(raw_inp.strip()[5:].strip())
+        return True, raw_inp
+    if low == "/undo" or low.startswith("/undo "):
+        _ace_handle_undo(raw_inp.strip()[5:].strip())
+        return True, raw_inp
+    if low == "/tidy" or low.startswith("/tidy "):
+        _ace_handle_tidy(raw_inp.strip()[5:].strip())
+        return True, raw_inp
+    if low == "/summarize" or low.startswith("/summarize "):
+        _sum_prompt = _ace_build_summarize_prompt(raw_inp.strip()[10:].strip())
+        if not _sum_prompt:
+            return True, raw_inp
+        return False, _sum_prompt
+    if low == "/export" or low.startswith("/export "):
+        _ace_handle_export(raw_inp.strip()[7:].strip())
+        return True, raw_inp
+    if low == "/resume" or low.startswith("/resume "):
+        _res_prompt = _ace_handle_resume(raw_inp.strip()[7:].strip())
+        if not _res_prompt:
+            return True, raw_inp
+        return False, _res_prompt
     if low == "/map" or low.startswith("/map "):
         _map_arg = raw_inp.strip()[4:].strip() or "."
         print(_ace_build_repo_map(_map_arg))
@@ -4444,7 +4486,579 @@ def _ace_run_hooks(event, tool_name, cmd, result=""):
             return False, f"{event} hook `{hook}` error: {e}"
     return True, ""
 # === END ACE v60.25 Event Hooks ===
+
+# === ACE v60.26 Everyday-User Features ===
+_ACE_DEFAULT_SKILLS = {
+    "email-polish": (
+        "# Skill: email-polish\n\n"
+        "Rewrite the user's draft email so it is clear, polite, concise, and natural.\n"
+        "Preserve all key facts, dates, and requests. Offer a clear subject line.\n"
+    ),
+    "meeting-notes": (
+        "# Skill: meeting-notes\n\n"
+        "Turn the provided notes or transcript into:\n"
+        "1. Key Decisions\n2. Action Items (Owner + Due Date if mentioned)\n3. Open Questions\n"
+        "Keep it crisp and easy to scan.\n"
+    ),
+    "explain-simply": (
+        "# Skill: explain-simply\n\n"
+        "Explain the topic in plain, everyday English without jargon.\n"
+        "Use one concrete real-world analogy and 3 short bullet takeaways.\n"
+    ),
+    "rewrite-clear": (
+        "# Skill: rewrite-clear\n\n"
+        "Edit the text to be shorter, clearer, and easier to read while keeping the original voice.\n"
+    ),
+}
+
+_ACE_TIDY_BUCKETS = {
+    "Images": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".heic", ".bmp", ".tiff"},
+    "Documents": {".pdf", ".doc", ".docx", ".txt", ".md", ".rtf", ".odt", ".pages"},
+    "Spreadsheets": {".csv", ".tsv", ".xls", ".xlsx", ".ods", ".numbers"},
+    "Presentations": {".ppt", ".pptx", ".key", ".odp"},
+    "Media": {".mp3", ".wav", ".m4a", ".flac", ".mp4", ".mov", ".mkv", ".avi", ".webm"},
+    "Archives": {".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar"},
+    "Code": {".py", ".js", ".ts", ".jsx", ".tsx", ".json", ".yaml", ".yml", ".sh", ".html", ".css", ".sql"},
+}
+
+
+def _ace_cfg_load():
+    import json as _json
+    from pathlib import Path as _Path
+
+    p = _Path.home() / ".ace" / "config.json"
+    if not p.is_file():
+        return {}
+    try:
+        data = _json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _ace_cfg_save(cfg):
+    import json as _json
+    from pathlib import Path as _Path
+
+    p = _Path.home() / ".ace" / "config.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(_json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+
+def _ace_seed_default_skills(skills_dir=None):
+    from pathlib import Path as _Path
+
+    sdir = _Path(skills_dir) if skills_dir else (_Path.home() / ".ace" / "skills")
+    sdir.mkdir(parents=True, exist_ok=True)
+    created = []
+    for name, body in _ACE_DEFAULT_SKILLS.items():
+        target = sdir / f"{name}.md"
+        if not target.exists():
+            target.write_text(body, encoding="utf-8")
+            created.append(name)
+    return created
+
+
+def _ace_explain_shell_cmd(cmd):
+    import re as _re
+
+    c = (cmd or "").strip()
+    if not c:
+        return ""
+    rules = [
+        (r"\brm\b", "Delete file(s) or folder(s)"),
+        (r"\bmv\b", "Move or rename file(s)"),
+        (r"\bcp\b", "Copy file(s)"),
+        (r"\bmkdir\b", "Create folder(s)"),
+        (r"\bsed\s+-i\b", "Edit file(s) in place"),
+        (r"\bgit\s+push\b", "Upload commits to remote Git repo"),
+        (r"\bgit\s+commit\b", "Save staged changes to Git history"),
+        (r"\bgit\s+(reset|checkout\s+--|clean)\b", "Reset or discard Git changes"),
+        (r"\b(pip|pip3)\s+install\b", "Install Python package(s)"),
+        (r"\b(apt|apt-get|brew)\s+install\b", "Install system package(s)"),
+        (r"\bchmod\b|\bchown\b", "Change file permissions or ownership"),
+        (r"\b(curl|wget)\b", "Download or send network data"),
+        (r"(?:^|[^0-9])>>?\s*\S", "Write or append command output to a file"),
+    ]
+    for pat, summary in rules:
+        if _re.search(pat, c, _re.I):
+            return summary
+    return ""
+
+
+def _ace_friendly_error(err):
+    s = str(err or "")
+    low = s.lower()
+    if "429" in low or "rate limit" in low or "tpm" in low:
+        return "The AI service is busy right now. Switching to a backup model or try again in a few seconds."
+    if "401" in low or "403" in low or "invalid api key" in low or "unauthorized" in low:
+        return "Your API key looks missing or rejected. Run /setup to check your configuration."
+    if "timed out" in low or "timeout" in low:
+        return "The request took too long to respond. Try a shorter prompt or check your internet connection."
+    if "name or service not known" in low or "nodename" in low or "connection refused" in low or "network" in low:
+        return "Couldn't reach the AI server. Check your internet/VPN connection and try again."
+    return s
+
+
+def _ace_undo_paths(undo_dir=None):
+    from pathlib import Path as _Path
+
+    base = _Path(undo_dir) if undo_dir else (_Path.home() / ".ace" / "undo")
+    blobs = base / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    return base, base / "stack.json", blobs
+
+
+def _ace_undo_load_stack(undo_dir=None):
+    import json as _json
+
+    _, stack_file, _ = _ace_undo_paths(undo_dir)
+    if not stack_file.is_file():
+        return []
+    try:
+        data = _json.loads(stack_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _ace_undo_save_stack(stack, undo_dir=None):
+    import json as _json
+
+    _, stack_file, _ = _ace_undo_paths(undo_dir)
+    stack_file.write_text(_json.dumps(stack[-30:], indent=2) + "\n", encoding="utf-8")
+
+
+def _ace_undo_record_file(path, label="file change", undo_dir=None):
+    import shutil as _shutil
+    import time as _time
+    from pathlib import Path as _Path
+
+    p = _Path(path).expanduser().resolve()
+    _, _, blobs = _ace_undo_paths(undo_dir)
+    stack = _ace_undo_load_stack(undo_dir)
+    ts = int(_time.time() * 1000)
+    backup_path = None
+    existed = p.is_file()
+    if existed:
+        backup_path = str(blobs / f"{ts}_{p.name}")
+        _shutil.copy2(p, backup_path)
+    stack.append(
+        {
+            "type": "file",
+            "path": str(p),
+            "existed": existed,
+            "backup": backup_path,
+            "label": label,
+            "ts": ts,
+        }
+    )
+    _ace_undo_save_stack(stack, undo_dir)
+
+
+def _ace_undo_record_moves(moves, label="tidy folder", undo_dir=None):
+    import time as _time
+
+    stack = _ace_undo_load_stack(undo_dir)
+    stack.append(
+        {
+            "type": "moves",
+            "moves": [[str(a), str(b)] for a, b in moves],
+            "label": label,
+            "ts": int(_time.time() * 1000),
+        }
+    )
+    _ace_undo_save_stack(stack, undo_dir)
+
+
+def _ace_undo_last(undo_dir=None):
+    import shutil as _shutil
+    from pathlib import Path as _Path
+
+    stack = _ace_undo_load_stack(undo_dir)
+    if not stack:
+        print("Nothing to undo yet.")
+        return False
+    entry = stack.pop()
+    etype = entry.get("type")
+    if etype == "file":
+        target = _Path(entry["path"])
+        if entry.get("existed") and entry.get("backup") and _Path(entry["backup"]).is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            _shutil.copy2(entry["backup"], target)
+            print(f"✓ Restored {target} ({entry.get('label', 'edit')})")
+        elif not entry.get("existed"):
+            if target.exists():
+                target.unlink()
+            print(f"✓ Removed newly created file {target}")
+        else:
+            print(f"! Backup missing for {target}; could not restore.")
+            return False
+    elif etype == "moves":
+        restored = 0
+        for src_s, dst_s in reversed(entry.get("moves", [])):
+            src_p, dst_p = _Path(src_s), _Path(dst_s)
+            if dst_p.exists() and not src_p.exists():
+                src_p.parent.mkdir(parents=True, exist_ok=True)
+                _shutil.move(str(dst_p), str(src_p))
+                restored += 1
+                try:
+                    dst_p.parent.rmdir()
+                except OSError:
+                    pass
+        print(f"✓ Undid {entry.get('label', 'moves')} ({restored} file(s) moved back)")
+    else:
+        print("! Unknown undo entry type.")
+        return False
+    _ace_undo_save_stack(stack, undo_dir)
+    return True
+
+
+def _ace_handle_undo(args_str):
+    sub = (args_str or "").strip().lower()
+    if sub == "list":
+        stack = _ace_undo_load_stack()
+        if not stack:
+            print("(no undo history yet)")
+            return
+        print("Recent undo checkpoints (newest last):")
+        for i, item in enumerate(stack[-10:], 1):
+            label = item.get("label", item.get("type", "change"))
+            detail = item.get("path") or f"{len(item.get('moves', []))} file(s)"
+            print(f"  {i}. {label} — {detail}")
+        return
+    _ace_undo_last()
+
+
+def _ace_handle_safe(args_str):
+    arg = (args_str or "").strip().lower()
+    cfg = _ace_cfg_load()
+    prefs = cfg.setdefault("user_prefs", {})
+    cur = bool(prefs.get("safe_mode", False))
+    if arg in ("on", "true", "1", "enable"):
+        prefs["safe_mode"] = True
+        _ace_cfg_save(cfg)
+        if "_ACE_V6022_STATE" in globals():
+            globals()["_ACE_V6022_STATE"]["mode"] = "plan"
+        print("✓ Safe Mode ON: ACE stays read-only (PLAN mode) until you type /build.")
+    elif arg in ("off", "false", "0", "disable"):
+        prefs["safe_mode"] = False
+        _ace_cfg_save(cfg)
+        if "_ACE_V6022_STATE" in globals():
+            globals()["_ACE_V6022_STATE"]["mode"] = "build"
+        print("✓ Safe Mode OFF: file edits and /apply are enabled (BUILD mode).")
+    else:
+        state = "ON (read-only by default)" if cur else "OFF (edits enabled)"
+        print(f"Safe Mode is currently {state}. Use `/safe on` or `/safe off`.")
+
+
+def _ace_handle_setup():
+    import os as _os
+    from pathlib import Path as _Path
+
+    cfg = _ace_cfg_load()
+    prefs = cfg.setdefault("user_prefs", {})
+    print("\n=== ACE Quick Setup ===")
+    cur_safe = "y" if prefs.get("safe_mode", False) else "n"
+    ans_safe = input(f"1. Start in Safe Mode (read-only until /build)? [y/N] (current: {cur_safe}): ").strip().lower()
+    if ans_safe in ("y", "yes"):
+        prefs["safe_mode"] = True
+        if "_ACE_V6022_STATE" in globals():
+            globals()["_ACE_V6022_STATE"]["mode"] = "plan"
+    elif ans_safe in ("n", "no"):
+        prefs["safe_mode"] = False
+
+    default_exp = str(_Path.home() / "Desktop") if (_Path.home() / "Desktop").is_dir() else str(_Path.cwd())
+    cur_exp = prefs.get("export_dir") or default_exp
+    ans_exp = input(f"2. Default folder for /export files [{cur_exp}]: ").strip()
+    if ans_exp:
+        prefs["export_dir"] = str(_Path(ans_exp).expanduser())
+    else:
+        prefs["export_dir"] = cur_exp
+
+    _ace_cfg_save(cfg)
+    seeded = _ace_seed_default_skills()
+
+    has_key = any(_os.environ.get(k) for k in ("GROQ_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ACE_API_KEY")) or bool(
+        cfg.get("api_key") or cfg.get("groq_api_key") or cfg.get("openai_api_key")
+    )
+    print("\n✓ Setup saved to ~/.ace/config.json")
+    print(f"  - Safe Mode: {'ON' if prefs.get('safe_mode') else 'OFF'}")
+    print(f"  - Export folder: {prefs['export_dir']}")
+    print(f"  - Starter templates ready: {', '.join(sorted(_ACE_DEFAULT_SKILLS.keys()))}" + (f" (newly added: {', '.join(seeded)})" if seeded else ""))
+    print(f"  - API credentials detected: {'yes' if has_key else 'not detected in env/config (ok if using relay/local)'}")
+    print("  Tip: Type /help anytime for a plain-English guide.\n")
+
+
+def _ace_handle_status():
+    from pathlib import Path as _Path
+
+    cfg = _ace_cfg_load()
+    prefs = cfg.get("user_prefs") or {}
+    mode = globals().get("_ACE_V6022_STATE", {}).get("mode", "build")
+    ver = globals().get("ACE_VERSION", "60.26")
+    undo_cnt = len(_ace_undo_load_stack())
+    sess_dir = _Path.home() / ".ace" / "sessions"
+    sess_cnt = len(list(sess_dir.glob("*.json"))) if sess_dir.is_dir() else 0
+    skills_dir = _Path.home() / ".ace" / "skills"
+    skill_cnt = len(list(skills_dir.glob("*.md"))) if skills_dir.is_dir() else 0
+    print("\n=== ACE Status ===")
+    print(f"  Version:      v{ver}")
+    print(f"  Folder:       {_Path.cwd()}")
+    print(f"  Mode:         {'PLAN (read-only)' if mode == 'plan' else 'BUILD (edits allowed)'}")
+    print(f"  Safe default: {'ON' if prefs.get('safe_mode') else 'OFF'}  (change with /safe on|off)")
+    print(f"  Undo points:  {undo_cnt}  (run /undo or /undo list)")
+    print(f"  Saved chats:  {sess_cnt}  (run /resume or /export)")
+    print(f"  Templates:    {skill_cnt}  (run /skill list)\n")
+
+
+def _ace_handle_friendly_help():
+    _ace_seed_default_skills()
+    print(
+        "\n=== ACE Plain-English Guide ===\n"
+        "Ask & Write:\n"
+        "  Just type normally, or use a ready-made template:\n"
+        "  /skill email-polish <text>    Polish a rough email\n"
+        "  /skill meeting-notes <text>   Turn notes into decisions & action items\n"
+        "  /skill explain-simply <topic> Explain anything without jargon\n"
+        "  /skill rewrite-clear <text>   Make writing shorter and clearer\n"
+        "\n"
+        "Files & Organizing:\n"
+        "  /summarize <file_or_folder>   Plain-English summary of a PDF, doc, CSV, or folder\n"
+        "  /tidy [folder]                Preview & organize loose files by type (reversible!)\n"
+        "\n"
+        "Safety & Undo:\n"
+        "  /undo                         Roll back the last file change or /tidy move\n"
+        "  /undo list                    See recent undo checkpoints\n"
+        "  /safe on | off                Keep ACE read-only by default (Safe Mode)\n"
+        "  /plan  |  /build              Switch between read-only planning and editing\n"
+        "\n"
+        "Sessions & Setup:\n"
+        "  /setup                        Quick interactive setup wizard\n"
+        "  /status                       Show current folder, mode, undo count & templates\n"
+        "  /resume [list]                Pick up a saved conversation\n"
+        "  /export [file.md]             Save the conversation to a Markdown file\n"
+        "  /update                       Check for and install ACE updates\n"
+        "\n"
+        "Power Tools: /map, /worktree, /rotate, /tiers, /command (full list)\n"
+    )
+
+
+def _ace_extract_file_text(path, max_chars=14000):
+    import subprocess as _sp
+    from pathlib import Path as _Path
+
+    p = _Path(path)
+    if p.suffix.lower() == ".pdf":
+        for mod_name in ("pypdf", "PyPDF2"):
+            try:
+                mod = __import__(mod_name)
+                reader = mod.PdfReader(str(p))
+                chunks = []
+                for page in reader.pages[:25]:
+                    chunks.append(page.extract_text() or "")
+                    if sum(len(c) for c in chunks) >= max_chars:
+                        break
+                txt = "\n".join(chunks).strip()
+                if txt:
+                    return txt[:max_chars]
+            except Exception:
+                pass
+        try:
+            res = _sp.run(["pdftotext", str(p), "-"], capture_output=True, text=True, timeout=20)
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout[:max_chars]
+        except Exception:
+            pass
+        return None
+    try:
+        return p.read_text(encoding="utf-8", errors="replace")[:max_chars]
+    except Exception:
+        return None
+
+
+def _ace_build_summarize_prompt(args_str):
+    from pathlib import Path as _Path
+
+    target_s = (args_str or "").strip()
+    if not target_s:
+        print("Usage: /summarize <file_or_folder>")
+        return None
+    p = _Path(target_s).expanduser().resolve()
+    if not p.exists():
+        print(f"! Not found: {p}")
+        return None
+    if p.is_file():
+        text = _ace_extract_file_text(p)
+        if text is None:
+            print("! Could not read that PDF/file directly. For PDFs, install `pypdf` (`pip install pypdf`) or `poppler-utils`.")
+            return None
+        return (
+            f"Summarize the file `{p.name}` in plain English.\n"
+            f"Give: (1) 2-sentence overview, (2) 3-5 key bullet points, and (3) any action items or notable numbers.\n\n"
+            f"--- FILE CONTENT ({p.name}) ---\n{text}"
+        )
+    # Directory summary
+    entries = sorted(e for e in p.iterdir() if not e.name.startswith("."))[:40]
+    listing = []
+    previews = []
+    budget = 9000
+    for e in entries:
+        kind = "dir" if e.is_dir() else f"{e.stat().st_size}B"
+        listing.append(f"- {e.name} ({kind})")
+        if e.is_file() and e.suffix.lower() in {".txt", ".md", ".csv", ".json", ".log"} and budget > 400:
+            snippet = _ace_extract_file_text(e, max_chars=min(1200, budget)) or ""
+            if snippet.strip():
+                previews.append(f"### {e.name}\n{snippet.strip()}")
+                budget -= len(snippet)
+    return (
+        f"Summarize the folder `{p.name}` in plain English: what's inside, how it's organized, and anything noteworthy.\n\n"
+        f"Files:\n" + "\n".join(listing) + ("\n\nPreviews:\n" + "\n\n".join(previews) if previews else "")
+    )
+
+
+def _ace_handle_tidy(args_str):
+    import shutil as _shutil
+    from pathlib import Path as _Path
+
+    target = _Path((args_str or ".").strip()).expanduser().resolve()
+    if not target.is_dir():
+        print(f"! Folder not found: {target}")
+        return
+    plan = {}
+    for p in sorted(target.iterdir()):
+        if not p.is_file() or p.name.startswith("."):
+            continue
+        ext = p.suffix.lower()
+        bucket = "Other"
+        for bname, exts in _ACE_TIDY_BUCKETS.items():
+            if ext in exts:
+                bucket = bname
+                break
+        plan.setdefault(bucket, []).append(p)
+    if not plan:
+        print(f"Nothing loose to organize in {target}.")
+        return
+    total = sum(len(v) for v in plan.values())
+    print(f"\nPreview — organize {total} file(s) in {target}:")
+    for bname, files in sorted(plan.items()):
+        sample = ", ".join(f.name for f in files[:4])
+        extra = f" (+{len(files) - 4} more)" if len(files) > 4 else ""
+        print(f"  {bname}/  ← {len(files)} file(s): {sample}{extra}")
+    ans = input(f"\nMove these {total} file(s)? [y/N]: ").strip().lower()
+    if ans not in ("y", "yes"):
+        print("Cancelled — no files were moved.")
+        return
+    moves = []
+    for bname, files in plan.items():
+        dest_dir = target / bname
+        dest_dir.mkdir(exist_ok=True)
+        for src_p in files:
+            dst_p = dest_dir / src_p.name
+            n = 1
+            while dst_p.exists():
+                dst_p = dest_dir / f"{src_p.stem}_{n}{src_p.suffix}"
+                n += 1
+            _shutil.move(str(src_p), str(dst_p))
+            moves.append((src_p, dst_p))
+    _ace_undo_record_moves(moves, label=f"tidy {target.name}")
+    print(f"✓ Organized {len(moves)} file(s). Type /undo anytime to put them back.")
+
+
+def _ace_sessions_dir():
+    from pathlib import Path as _Path
+
+    d = _Path.home() / ".ace" / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _ace_save_session_snapshot(messages, name="latest"):
+    import json as _json
+    import time as _time
+
+    d = _ace_sessions_dir()
+    cleaned = []
+    for m in messages or []:
+        if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
+            cleaned.append({"role": m["role"], "content": str(m["content"])})
+    payload = {"saved_at": _time.strftime("%Y-%m-%d %H:%M:%S"), "messages": cleaned}
+    (d / f"{name}.json").write_text(_json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _ace_handle_export(args_str):
+    import json as _json
+    import time as _time
+    from pathlib import Path as _Path
+
+    latest = _ace_sessions_dir() / "latest.json"
+    if not latest.is_file():
+        print("! No saved conversation snapshot found yet (finish a turn first, or complete Batch 2 live history wiring).")
+        return
+    data = _json.loads(latest.read_text(encoding="utf-8"))
+    msgs = data.get("messages") or []
+    if not msgs:
+        print("! Latest session is empty.")
+        return
+    cfg = _ace_cfg_load()
+    default_dir = (cfg.get("user_prefs") or {}).get("export_dir") or str(_Path.cwd())
+    arg = (args_str or "").strip()
+    if arg:
+        out_path = _Path(arg).expanduser()
+        if not out_path.is_absolute():
+            out_path = _Path.cwd() / out_path
+    else:
+        out_path = _Path(default_dir).expanduser() / f"ace-chat-{_time.strftime('%Y%m%d-%H%M')}.md"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"# ACE Conversation ({data.get('saved_at', '')})\n"]
+    for m in msgs:
+        who = "You" if m.get("role") == "user" else "ACE"
+        lines.append(f"## {who}\n\n{m.get('content', '').strip()}\n")
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"✓ Exported conversation to {out_path}")
+
+
+def _ace_handle_resume(args_str):
+    import json as _json
+
+    d = _ace_sessions_dir()
+    arg = (args_str or "").strip()
+    if arg.lower() == "list":
+        files = sorted(d.glob("*.json"))
+        if not files:
+            print("(no saved sessions yet)")
+        else:
+            print("Saved sessions:")
+            for f in files:
+                print(f"  - {f.stem}")
+        return None
+    name = arg or "latest"
+    p = d / f"{name}.json"
+    if not p.is_file():
+        print(f"! Session '{name}' not found. Run /resume list.")
+        return None
+    data = _json.loads(p.read_text(encoding="utf-8"))
+    msgs = data.get("messages") or []
+    if not msgs:
+        print(f"! Session '{name}' has no messages.")
+        return None
+    recap = "\n".join(f"{m['role'].upper()}: {m['content'][:400]}" for m in msgs[-6:])
+    print(f"✓ Loaded session '{name}' ({len(msgs)} messages, saved {data.get('saved_at', '?')}).")
+    return f"Resume our previous conversation smoothly. Recent context:\n{recap}\n\nBriefly summarize where we left off and ask how I'd like to continue."
+
+
+try:
+    _ace_seed_default_skills()
+except Exception:
+    pass
+# === END ACE v60.26 Everyday-User Features ===
 def main():
+    try:
+        if _ace_cfg_load().get("user_prefs", {}).get("safe_mode"):
+            _ACE_V6022_STATE["mode"] = "plan"
+            print("Safe Mode ON (read-only). Type /build when you want to allow edits.")
+    except Exception:
+        pass
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:
         _st_key = globals().get("api_key") or (load_ace_api_key() if "load_ace_api_key" in globals() else "")
@@ -4528,6 +5142,10 @@ def main():
         user_goal = " ".join(cli_prompt_parts).strip() or "Analyze the piped input and provide a clear diagnosis or solution."
         combined = f"{user_goal}\n\n--- Piped Input ---\n{piped_stdin[:12000]}" if piped_stdin else user_goal
         history.append({"role": "user", "content": expand_at_mentions(combined)})
+        try:
+            _ace_save_session_snapshot(history)
+        except Exception:
+            pass
         try:
             run_agent_turn(history, headless=True)
         except Exception as e:
@@ -4919,6 +5537,10 @@ def main():
 
             enriched_text = expand_at_mentions(user_text)
             history.append({"role": "user", "content": enriched_text})
+            try:
+                _ace_save_session_snapshot(history)
+            except Exception:
+                pass
             try:
                 run_agent_turn(history)
             except urllib.error.HTTPError as e:

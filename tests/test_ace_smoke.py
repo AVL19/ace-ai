@@ -67,6 +67,24 @@ def test_rotation_cooldowns():
             assert len(calls) >= 2
 
 
+
+
+def test_v6026_everyday_features():
+    mod = load_ace()
+    assert "Delete" in mod._ace_explain_shell_cmd("rm -f temp.txt")
+    assert "busy" in mod._ace_friendly_error("HTTP 429 rate limit").lower()
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        f = tdir / "note.txt"
+        f.write_text("original", encoding="utf-8")
+        mod._ace_undo_record_file(f, label="test edit", undo_dir=tdir / "undo")
+        f.write_text("modified", encoding="utf-8")
+        assert mod._ace_undo_last(undo_dir=tdir / "undo") is True
+        assert f.read_text(encoding="utf-8") == "original"
+        created = mod._ace_seed_default_skills(skills_dir=tdir / "skills")
+        assert "email-polish" in created and "meeting-notes" in created
+
+
 if __name__ == "__main__":
     for fn in (
         test_bytecode_compile,
@@ -74,6 +92,7 @@ if __name__ == "__main__":
         test_plan_write_regex,
         test_repo_map_and_confirm_guard,
         test_rotation_cooldowns,
+        test_v6026_everyday_features,
     ):
         fn()
         print(f"PASS: {fn.__name__}")
