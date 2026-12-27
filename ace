@@ -829,6 +829,8 @@ def execute_tool(name, args):
         if name in ("run_shell", "run_bash"):
             cmd = args["command"]
             label = f"Run command `{cmd}`" if IS_WINDOWS else f"Run bash `{cmd}`"
+            if globals().get("_ACE_V6022_STATE", {}).get("mode") == "plan" and _ACE_PLAN_WRITE_RE.search(str(cmd or "")):
+                return "Blocked by PLAN mode (read-only): mutating shell command prevented. Run /build first."
             _hk_ok, _hk_msg = _ace_run_hooks("PreToolUse", name, cmd)
             if not _hk_ok:
                 return _hk_msg
@@ -856,7 +858,9 @@ def execute_tool(name, args):
             combined = (out_s + ("\nSTDERR:\n" + err_s if err_s else "")).strip()
             if len(combined) > 2200:
                 combined = combined[:2200] + "\n... (output truncated)"
-            _ace_run_hooks("PostToolUse", name, cmd, combined)
+            _post_ok, _post_msg = _ace_run_hooks("PostToolUse", name, cmd, combined)
+            if not _post_ok and _post_msg:
+                combined = (combined + "\n\n[PostToolUse Hook]\n" + _post_msg).strip()
             return f"Exit code {proc.returncode}\n{combined}" if combined else f"Exit code {proc.returncode} (no output)"
 
         return f"Unknown tool: {name}"
@@ -3962,6 +3966,11 @@ def _ace_v6022_dispatch(raw_inp):
         return False, _skill_prompt
     if low == "/plan":
         _ACE_V6022_STATE["mode"] = "plan"
+        try:
+            _ACE_V6022_STATE["repo_map"] = _ace_build_repo_map(".", max_files=40, max_items_per_file=12)
+            print("✓ Cached repo map context for PLAN mode (use /map to view)")
+        except Exception:
+            pass
         print("✓ Switched to PLAN mode (read-only planning; /apply blocked until /build)")
         return True, raw_inp
     if low == "/build":
@@ -4375,12 +4384,35 @@ def _ace_handle_skill(args_str):
     return f"{body}\n\nUser request:\n{extra}" if extra else body
 # === END ACE v60.24 Helpers ===
 
-# === ACE v60.24 Event Hooks (PreToolUse / PostToolUse) ===
+# === ACE v60.25 Event Hooks (PreToolUse / PostToolUse + Built-in Safety) ===
+_ACE_DANGEROUS_CMD_RE = __import__("re").compile(
+    r"(rm\s+-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*\s+/(\s|$|\*)"
+    r"|mkfs\.[a-z0-9]+|dd\s+if=/dev/"
+    r"|git\s+push\s+.*(--force|-f)\s+.*\b(main|master)\b"
+    r"|:\(\)\s*\{\s*:\|:\s*&\s*\};:)",
+    __import__("re").I,
+)
+_ACE_SECRET_RE = __import__("re").compile(
+    r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z\-_]{30,})"
+)
+_ACE_PLAN_WRITE_RE = __import__("re").compile(
+    r"((?:^|[^0-9])>>?\s*\S|\b(rm|mv|cp|mkdir|rmdir|touch|chmod|chown|tee|truncate)\b"
+    r"|\bsed\s+-i\b|\bgit\s+(commit|push|reset|checkout\s+--|clean)\b)",
+    __import__("re").I,
+)
+
 def _ace_run_hooks(event, tool_name, cmd, result=""):
     import json as _json
     import os as _os
     import subprocess as _sp
     from pathlib import Path as _Path
+
+    cmd_str = str(cmd or "")
+    if event == "PreToolUse" and _os.environ.get("ACE_ALLOW_UNSAFE") != "1":
+        if _ACE_DANGEROUS_CMD_RE.search(cmd_str):
+            return False, "Blocked by built-in safety guard: destructive command detected (set ACE_ALLOW_UNSAFE=1 to override)."
+        if _ACE_SECRET_RE.search(cmd_str):
+            return False, "Blocked by built-in secret guard: possible API key/token detected in command."
 
     cfg_path = _Path.home() / ".ace" / "config.json"
     if not cfg_path.is_file():
@@ -4395,7 +4427,7 @@ def _ace_run_hooks(event, tool_name, cmd, result=""):
     env = _os.environ.copy()
     env["ACE_HOOK_EVENT"] = str(event)
     env["ACE_TOOL_NAME"] = str(tool_name)
-    env["ACE_COMMAND"] = str(cmd)
+    env["ACE_COMMAND"] = cmd_str
     if result:
         env["ACE_RESULT"] = str(result)[:4000]
     for hook in hooks:
@@ -4411,7 +4443,7 @@ def _ace_run_hooks(event, tool_name, cmd, result=""):
         except Exception as e:
             return False, f"{event} hook `{hook}` error: {e}"
     return True, ""
-# === END ACE v60.24 Event Hooks ===
+# === END ACE v60.25 Event Hooks ===
 def main():
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:

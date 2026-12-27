@@ -1,4 +1,4 @@
 {
-  "version": "60.24",
+  "version": "60.25",
   "notes": "v60.23: Added cooldown-aware auto-swap model rotation chain with /rotate, /swap, and /tiers status commands."
 }
