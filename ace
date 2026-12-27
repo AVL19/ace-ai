@@ -829,6 +829,9 @@ def execute_tool(name, args):
         if name in ("run_shell", "run_bash"):
             cmd = args["command"]
             label = f"Run command `{cmd}`" if IS_WINDOWS else f"Run bash `{cmd}`"
+            _hk_ok, _hk_msg = _ace_run_hooks("PreToolUse", name, cmd)
+            if not _hk_ok:
+                return _hk_msg
             if not confirm_action(label):
                 return "User denied command execution."
             proc = subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
@@ -853,6 +856,7 @@ def execute_tool(name, args):
             combined = (out_s + ("\nSTDERR:\n" + err_s if err_s else "")).strip()
             if len(combined) > 2200:
                 combined = combined[:2200] + "\n... (output truncated)"
+            _ace_run_hooks("PostToolUse", name, cmd, combined)
             return f"Exit code {proc.returncode}\n{combined}" if combined else f"Exit code {proc.returncode} (no output)"
 
         return f"Unknown tool: {name}"
@@ -3944,6 +3948,18 @@ def _ace_v6022_dispatch(raw_inp):
     low = s.lower()
 
     # 1. Plan vs Build Mode
+    if low == "/map" or low.startswith("/map "):
+        _map_arg = raw_inp.strip()[4:].strip() or "."
+        print(_ace_build_repo_map(_map_arg))
+        return True, raw_inp
+    if low == "/worktree" or low.startswith("/worktree "):
+        _ace_handle_worktree(raw_inp.strip()[9:].strip())
+        return True, raw_inp
+    if low == "/skill" or low.startswith("/skill "):
+        _skill_prompt = _ace_handle_skill(raw_inp.strip()[6:].strip())
+        if not _skill_prompt:
+            return True, raw_inp
+        return False, _skill_prompt
     if low == "/plan":
         _ACE_V6022_STATE["mode"] = "plan"
         print("✓ Switched to PLAN mode (read-only planning; /apply blocked until /build)")
@@ -4220,6 +4236,182 @@ def _ace_v6023_dispatch(raw_inp):
         return True
     return False
 # === END ACE v60.23 AUTO-SWAP MODEL ROTATION ===
+
+# === ACE v60.24 Helpers: /map, /worktree, /skill ===
+def _ace_build_repo_map(root=".", max_files=60, max_items_per_file=20):
+    import ast as _ast
+    import os as _os
+    import re as _re
+    from pathlib import Path as _Path
+
+    skip_dirs = {
+        ".git", "node_modules", "__pycache__", ".venv", "venv",
+        "dist", "build", ".next", ".mypy_cache", ".pytest_cache",
+    }
+    root_path = _Path(root).resolve()
+    out = [f"# Repo Map: {root_path.name}"]
+    count = 0
+    for dirpath, dirnames, filenames in _os.walk(root_path):
+        dirnames[:] = sorted(d for d in dirnames if d not in skip_dirs)
+        for fname in sorted(filenames):
+            if count >= max_files:
+                out.append(f"... (truncated at {max_files} files)")
+                return "\n".join(out)
+            p = _Path(dirpath) / fname
+            if p.suffix not in {".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"}:
+                continue
+            rel = p.relative_to(root_path)
+            syms = []
+            try:
+                text = p.read_text(encoding="utf-8", errors="ignore")
+                if p.suffix == ".py":
+                    tree = _ast.parse(text)
+                    for node in tree.body:
+                        if isinstance(node, _ast.ClassDef):
+                            methods = [
+                                n.name for n in node.body
+                                if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+                            ][:8]
+                            m_str = f" ({', '.join(methods)})" if methods else ""
+                            syms.append(f"  class {node.name}{m_str}")
+                        elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                            args = [a.arg for a in node.args.args][:5]
+                            syms.append(f"  def {node.name}({', '.join(args)})")
+                else:
+                    for m in _re.finditer(
+                        r"^\s*(?:export\s+)?(?:async\s+)?(function|class)\s+([A-Za-z0-9_$]+)",
+                        text,
+                        _re.M,
+                    ):
+                        syms.append(f"  {m.group(1)} {m.group(2)}")
+            except Exception:
+                syms.append("  (parse skipped)")
+            out.append(f"- {rel}")
+            out.extend(syms[:max_items_per_file])
+            count += 1
+    return "\n".join(out) if count else f"# Repo Map: {root_path.name}\n(no Python/JS/TS source files found)"
+
+
+def _ace_handle_worktree(args_str):
+    import subprocess as _sp
+    from pathlib import Path as _Path
+
+    parts = (args_str or "").strip().split()
+    sub = parts[0].lower() if parts else "list"
+    cwd = _Path.cwd()
+
+    if sub == "list":
+        res = _sp.run(["git", "worktree", "list"], cwd=cwd, capture_output=True, text=True)
+        print(res.stdout.strip() or res.stderr.strip() or "(no worktrees)")
+        return True
+    if sub == "new" and len(parts) >= 2:
+        name = parts[1]
+        wt_dir = cwd.parent / f"{cwd.name}-wt-{name}"
+        branch = f"ace/{name}"
+        res = _sp.run(
+            ["git", "worktree", "add", "-b", branch, str(wt_dir)],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            print(f"✓ Created worktree {wt_dir} on branch {branch}")
+        else:
+            print(f"! worktree error: {res.stderr.strip()}")
+        return True
+    if sub in ("remove", "rm") and len(parts) >= 2:
+        name = parts[1]
+        wt_dir = cwd.parent / f"{cwd.name}-wt-{name}"
+        res = _sp.run(
+            ["git", "worktree", "remove", str(wt_dir)],
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+        )
+        if res.returncode == 0:
+            print(f"✓ Removed worktree {wt_dir}")
+        else:
+            print(f"! worktree error: {res.stderr.strip()}")
+        return True
+
+    print("Usage: /worktree [list | new <name> | remove <name>]")
+    return True
+
+
+def _ace_handle_skill(args_str):
+    from pathlib import Path as _Path
+
+    skills_dir = _Path.home() / ".ace" / "skills"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    parts = (args_str or "").strip().split(None, 2)
+    if not parts or parts[0].lower() == "list":
+        files = sorted(skills_dir.glob("*.md"))
+        if not files:
+            print(f"(no skills in {skills_dir}; create one with /skill init <name>)")
+        else:
+            print(f"Skills ({skills_dir}):")
+            for f in files:
+                print(f"  - {f.stem}")
+        return None
+    if parts[0].lower() == "init" and len(parts) >= 2:
+        name = parts[1].replace("/", "_")
+        p = skills_dir / f"{name}.md"
+        if not p.exists():
+            p.write_text(
+                f"# Skill: {name}\n\nDescribe the step-by-step instructions for ACE here.\n",
+                encoding="utf-8",
+            )
+            print(f"✓ Created skill template: {p}")
+        else:
+            print(f"Skill already exists: {p}")
+        return None
+    name = parts[0]
+    extra = " ".join(parts[1:]).strip()
+    p = skills_dir / f"{name}.md"
+    if not p.is_file():
+        print(f"! Skill '{name}' not found in {skills_dir}. Use /skill list.")
+        return None
+    body = p.read_text(encoding="utf-8").strip()
+    return f"{body}\n\nUser request:\n{extra}" if extra else body
+# === END ACE v60.24 Helpers ===
+
+# === ACE v60.24 Event Hooks (PreToolUse / PostToolUse) ===
+def _ace_run_hooks(event, tool_name, cmd, result=""):
+    import json as _json
+    import os as _os
+    import subprocess as _sp
+    from pathlib import Path as _Path
+
+    cfg_path = _Path.home() / ".ace" / "config.json"
+    if not cfg_path.is_file():
+        return True, ""
+    try:
+        cfg = _json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return True, ""
+    hooks = (cfg.get("hooks") or {}).get(event) or []
+    if not isinstance(hooks, list):
+        return True, ""
+    env = _os.environ.copy()
+    env["ACE_HOOK_EVENT"] = str(event)
+    env["ACE_TOOL_NAME"] = str(tool_name)
+    env["ACE_COMMAND"] = str(cmd)
+    if result:
+        env["ACE_RESULT"] = str(result)[:4000]
+    for hook in hooks:
+        if not isinstance(hook, str) or not hook.strip():
+            continue
+        try:
+            res = _sp.run(
+                hook, shell=True, env=env, capture_output=True, text=True, timeout=30
+            )
+            if res.returncode != 0:
+                msg = (res.stderr or res.stdout or f"exit {res.returncode}").strip()
+                return False, f"Blocked by {event} hook `{hook}`: {msg}"
+        except Exception as e:
+            return False, f"{event} hook `{hook}` error: {e}"
+    return True, ""
+# === END ACE v60.24 Event Hooks ===
 def main():
     _ace_setup_readline()
     if "--selftest" in sys.argv[1:]:
