@@ -1,4 +1,4 @@
 {
   "version": "60.25",
-  "notes": "v60.23: Added cooldown-aware auto-swap model rotation chain with /rotate, /swap, and /tiers status commands."
+  "notes": "v60.25: built-in safety/secret hooks, PLAN write-block, repo map cache, CI smoke tests."
 }

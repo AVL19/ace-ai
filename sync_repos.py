@@ -55,7 +55,8 @@ def main() -> None:
     LOCAL_BIN.mkdir(parents=True, exist_ok=True)
     CFG_DIR.mkdir(parents=True, exist_ok=True)
     for fname in ("ace", "version.json"):
-        shutil.copy2(FULL_DIR / fname, LOCAL_BIN / fname)
+        if (FULL_DIR / fname).resolve() != (LOCAL_BIN / fname).resolve():
+                shutil.copy2(FULL_DIR / fname, LOCAL_BIN / fname)
         shutil.copy2(FULL_DIR / fname, CFG_DIR / fname)
     if (FULL_DIR / "aceplorer.py").exists():
         shutil.copy2(FULL_DIR / "aceplorer.py", CFG_DIR / "aceplorer.py")
