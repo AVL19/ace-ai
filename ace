@@ -2536,6 +2536,50 @@ def _ace_rewind_turn(messages: list) -> None:
     else:
         print("Nothing to rewind.")
 
+# === ACE Auto Quick Confirmation Guard ===
+def _ace_is_followup_or_confirm_payload(payload):
+    if not isinstance(payload, dict):
+        return False
+    msgs = payload.get("messages") or []
+    last_user = ""
+    prev_asst = ""
+    for m in reversed(msgs):
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        content = m.get("content", "")
+        if isinstance(content, list):
+            content = " ".join(
+                p.get("text", "") for p in content if isinstance(p, dict)
+            )
+        text = str(content or "").strip()
+        if not last_user and role == "user":
+            last_user = text
+        elif last_user and not prev_asst and role == "assistant":
+            prev_asst = text
+            break
+    if not last_user:
+        return False
+    if re.search(
+        r"^\s*(yes|yep|yeah|y|ok|okay|sure|please|do it|run it|go ahead|execute|proceed|continue|why\b|fix it|try again|yes please\b)",
+        last_user,
+        re.I,
+    ):
+        return True
+    low = last_user.lower()
+    if any(k in low for k in ("command", "shell", "terminal", "run ", "execute ", "ace")):
+        return True
+    if prev_asst and (
+        "?" in prev_asst
+        or any(
+            k in prev_asst.lower()
+            for k in ("would you like", "go ahead", "execute", "shall i", "confirm")
+        )
+    ):
+        return True
+    return False
+# === END ACE Auto Quick Confirmation Guard ===
+
 def _ace_is_quick_prompt(payload) -> bool:
     import re
     if globals().get("_ACE_PLAN_MODE"):
@@ -2887,6 +2931,7 @@ def _ace_install_20b_router():
             bool(globals().get("_ACE_AUTO_QUICK", True))
             and not bool(globals().get("_ACE_FORCE_20B", False))
             and _ace_is_quick_prompt(payload)
+            and not _ace_is_followup_or_confirm_payload(payload)
         )
 
         if globals().get("_ACE_FORCE_20B"):
