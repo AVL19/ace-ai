@@ -3951,6 +3951,66 @@ def _ace_v6022_handle_cli_flags():
     return False
 
 
+def _ace_handle_sideby(args_str=""):
+    import os as _os
+    import shlex as _shlex
+    import shutil as _shutil
+    import subprocess as _sp
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    question = (args_str or "").strip()
+    ace_bin = _shutil.which("ace") or str(_Path.home() / "ace-ai" / "ace")
+    cmd_parts = [_sys.executable, ace_bin] if ace_bin.endswith(".py") or not _os.access(ace_bin, _os.X_OK) else [ace_bin]
+
+    # Build a small wrapper command so the window stays open with ACE_SIDEBY=1
+    env_prefix = "ACE_SIDEBY=1"
+    if question:
+        q_arg = _shlex.quote(question)
+        inner = (
+            f"echo '=== ACE Quick Side Window ==='; "
+            f"echo 'Question: '{q_arg}; echo; "
+            f"ACE_SIDEBY=1 ACE_SIDEBY_PROMPT={q_arg} {_shlex.join(cmd_parts)}; "
+            f"exec bash"
+        )
+    else:
+        inner = (
+            f"echo '=== ACE Quick Side Window (main session untouched) ==='; "
+            f"{env_prefix} {_shlex.join(cmd_parts)}; "
+            f"exec bash"
+        )
+
+    cwd = str(_Path.cwd())
+
+    # 1. If already inside tmux, open a compact side pane (38% width)
+    if _os.environ.get("TMUX") and _shutil.which("tmux"):
+        _sp.Popen(["tmux", "split-window", "-h", "-p", "38", "-c", cwd, "bash", "-lc", inner])
+        print("✓ Opened /sideby pane in tmux.")
+        return
+
+    # 2. Otherwise open a small desktop terminal window on Ubuntu
+    launchers = [
+        ("gnome-terminal", lambda: ["gnome-terminal", "--title=ACE Quick Side", "--geometry=76x24", f"--working-directory={cwd}", "--", "bash", "-lc", inner]),
+        ("konsole", lambda: ["konsole", "--new-tab", "--workdir", cwd, "-e", "bash", "-lc", inner]),
+        ("xfce4-terminal", lambda: ["xfce4-terminal", "--title=ACE Quick Side", "--geometry=76x24", f"--working-directory={cwd}", "-x", "bash", "-lc", inner]),
+        ("kitty", lambda: ["kitty", "--title", "ACE Quick Side", "--directory", cwd, "bash", "-lc", inner]),
+        ("alacritty", lambda: ["alacritty", "--title", "ACE Quick Side", "--working-directory", cwd, "-e", "bash", "-lc", inner]),
+        ("xterm", lambda: ["xterm", "-title", "ACE Quick Side", "-geometry", "76x24", "-e", "bash", "-lc", inner]),
+    ]
+    for bin_name, build in launchers:
+        if _shutil.which(bin_name):
+            _sp.Popen(
+                build(),
+                stdin=_sp.DEVNULL,
+                stdout=_sp.DEVNULL,
+                stderr=_sp.DEVNULL,
+                start_new_session=True,
+            )
+            print(f"✓ Opened /sideby window via {bin_name} (main session stays untouched).")
+            return
+
+    print("! No supported terminal emulator found (tried tmux, gnome-terminal, konsole, xfce4-terminal, kitty, alacritty, xterm).")
+
 def _ace_v6022_dispatch(raw_inp):
     """Returns (handled_locally: bool, transformed_prompt: str)."""
     import datetime as _dt, importlib.util as _iu, json as _js, pathlib as _pl, subprocess as _sp
@@ -3977,6 +4037,9 @@ def _ace_v6022_dispatch(raw_inp):
         return True, raw_inp
     if low == "/undo" or low.startswith("/undo "):
         _ace_handle_undo(raw_inp.strip()[5:].strip())
+        return True, raw_inp
+    if low == "/sideby" or low.startswith("/sideby "):
+        _ace_handle_sideby(raw_inp.strip()[7:].strip())
         return True, raw_inp
     if low == "/tidy" or low.startswith("/tidy "):
         _ace_handle_tidy(raw_inp.strip()[5:].strip())
@@ -4974,6 +5037,9 @@ def _ace_sessions_dir():
 
 
 def _ace_save_session_snapshot(messages, name="latest"):
+    import os as _os_sb
+    if _os_sb.environ.get("ACE_SIDEBY") == "1":
+        return
     import json as _json
     import time as _time
 
@@ -5183,6 +5249,15 @@ def main():
             cmd = parts[0].lower()
             arg = parts[1].strip() if len(parts) > 1 else ""
 
+            try:
+                _d_handled, _d_out = _ace_v6022_dispatch(cmd)
+                if _d_handled:
+                    continue
+                if _d_out and _d_out != cmd:
+                    cmd = _d_out
+            except TypeError:
+                if _ace_v6022_dispatch(cmd):
+                    continue
             if cmd in ("/exit", "exit", "quit"):
                 print("Exiting ACE AI.")
                 break
@@ -5560,3 +5635,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
