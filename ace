@@ -1229,7 +1229,7 @@ def call_llm(messages, preferred_tier=None, disable_tools=False):
             if e.code == 429:
                 m = re.search(r"try again in ([0-9.]+)s", err_txt)
                 wait_s = min(float(m.group(1)) + 1.0, 20.0) if m else 10.0
-                sys.stdout.write(f"\r{YELLOW}All tiers busy—waiting {wait_s:.0f}s for TPM reset...{RESET}\n")
+                sys.stdout.write(f"All models are busy — waiting {wait_s:.0f}s before retrying...")
                 sys.stdout.flush()
                 for _ in range(int(wait_s * 10)):
                     check_cancelled()
