@@ -628,7 +628,7 @@ def confirm_action(label):
     if ACTIVE_MONITOR:
         ACTIVE_MONITOR.paused = True
     try:
-        ans = input(f"{YELLOW}  Allow {label}? [y/N]: {RESET}").strip().lower()
+        ans = input(f"{YELLOW}  Allow {label}? [y/N]: {RESET}").replace("\r", "").strip().lower()
         if ans in ("/cancel", "cancel", "/stop"):
             CANCEL_EVENT.set()
             raise TurnCancelled()
