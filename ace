@@ -1621,7 +1621,7 @@ def launch_ace_browser(history, sys_prompt, tier_specs, block=False):
 # === ACE GITHUB AUTO-UPDATER ===
 from pathlib import Path
 import json, os, sys, urllib.request
-ACE_VERSION = "60.26"
+ACE_VERSION = "60.27"
 RAW_BASE_URL = "https://raw.githubusercontent.com/AVL19/ace-ai/main"
 
 def check_for_updates(silent: bool = True):
@@ -4553,7 +4553,7 @@ def _ace_run_hooks(event, tool_name, cmd, result=""):
     return True, ""
 # === END ACE v60.25 Event Hooks ===
 
-# === ACE v60.26 Everyday-User Features ===
+# === ACE v60.27 Everyday-User Features ===
 _ACE_DEFAULT_SKILLS = {
     "email-polish": (
         "# Skill: email-polish\n\n"
@@ -4862,7 +4862,7 @@ def _ace_handle_status():
     cfg = _ace_cfg_load()
     prefs = cfg.get("user_prefs") or {}
     mode = globals().get("_ACE_V6022_STATE", {}).get("mode", "build")
-    ver = globals().get("ACE_VERSION", "60.26")
+    ver = globals().get("ACE_VERSION", "60.27")
     undo_cnt = len(_ace_undo_load_stack())
     sess_dir = _Path.home() / ".ace" / "sessions"
     sess_cnt = len(list(sess_dir.glob("*.json"))) if sess_dir.is_dir() else 0
@@ -5120,7 +5120,7 @@ try:
     _ace_seed_default_skills()
 except Exception:
     pass
-# === END ACE v60.26 Everyday-User Features ===
+# === END ACE v60.27 Everyday-User Features ===
 def main():
     try:
         if _ace_cfg_load().get("user_prefs", {}).get("safe_mode"):
