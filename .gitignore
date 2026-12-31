@@ -5,3 +5,4 @@ config.env
 .env
 .DS_Store
 Thumbs.db
+outputs/
