@@ -4038,6 +4038,9 @@ def _ace_v6022_dispatch(raw_inp):
     if low == "/undo" or low.startswith("/undo "):
         _ace_handle_undo(raw_inp.strip()[5:].strip())
         return True, raw_inp
+    if low == "/image" or low.startswith("/image "):
+        _ace_handle_image(raw_inp.strip()[6:].strip())
+        return True, raw_inp
     if low == "/sideby" or low.startswith("/sideby "):
         _ace_handle_sideby(raw_inp.strip()[7:].strip())
         return True, raw_inp
@@ -5637,4 +5640,81 @@ if __name__ == "__main__":
     main()
 
 
+def _ace_handle_image(args_str=""):
+    import os as _os
+    import shlex as _shlex
+    from datetime import datetime as _dt
+    from pathlib import Path as _Path
+
+    raw = (args_str or "").strip()
+    if not raw:
+        print("Usage: /image [--api|--local] <prompt>")
+        return
+
+    mode = "api" if _os.environ.get("HF_TOKEN") else "local"
+    tokens = _shlex.split(raw)
+    if tokens and tokens[0] in ("--api", "--local"):
+        mode = tokens[0][2:]
+        prompt = " ".join(tokens[1:]).strip()
+    else:
+        prompt = raw
+
+    if not prompt:
+        print("Usage: /image [--api|--local] <prompt>")
+        return
+
+    out_dir = _Path.cwd() / "outputs" / "images"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"ace_{mode}_{_dt.now().strftime('%Y%m%d_%H%M%S')}.png"
+
+    # Prefer repo's image_gen.py if available
+    try:
+        import image_gen as _ig
+        if mode == "api":
+            saved = _ig.generate_hf_api(prompt)
+        else:
+            saved = _ig.generate_local(prompt)
+        print(f"✓ Saved image ({mode}): {saved}")
+        return
+    except ImportError:
+        pass
+    except Exception as e:
+        print(f"! Image generation failed ({mode}): {e}")
+        return
+
+    # Standalone fallback if image_gen.py is not on sys.path
+    if mode == "api":
+        token = _os.environ.get("HF_TOKEN")
+        if not token:
+            print("! Set HF_TOKEN first for --api mode (or use --local).")
+            return
+        try:
+            import requests as _req
+            resp = _req.post(
+                "https://api-inference.huggingface.co/models/black-forest-labs/FLUX.1-schnell",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"inputs": prompt},
+                timeout=120,
+            )
+            resp.raise_for_status()
+            out_path.write_bytes(resp.content)
+            print(f"✓ Saved image (api): {out_path}")
+        except Exception as e:
+            print(f"! HF API error: {e}")
+    else:
+        try:
+            import torch as _torch
+            from diffusers import AutoPipelineForText2Image as _Pipe
+            device = "cuda" if _torch.cuda.is_available() else "cpu"
+            dtype = _torch.float16 if device == "cuda" else _torch.float32
+            pipe = _Pipe.from_pretrained(
+                "stabilityai/sdxl-turbo",
+                torch_dtype=dtype,
+                variant="fp16" if device == "cuda" else None,
+            ).to(device)
+            img = pipe(prompt=prompt, num_inference_steps=4, guidance_scale=0.0, width=512, height=512).images[0]
+            img.save(out_path)
+            print(f"✓ Saved image (local): {out_path}")
+        except Exception as e:
+            print(f"! Local generation error: {e}")
 
