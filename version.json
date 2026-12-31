@@ -1,4 +1,4 @@
 {
   "version": "60.27",
-  "notes": "v60.26: /setup, plain-English /help, /status, /safe, /undo, /tidy, /summarize, /resume, /export, and starter templates."
+  "notes": "v60.27: /image (--api/--local), /sideby quick window, and safety hooks."
 }
